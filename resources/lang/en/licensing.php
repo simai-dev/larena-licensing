@@ -105,6 +105,14 @@ return [
             'licensing_snapshot_unsupported' => 'the site does not know this licence format yet, update the site',
             'licensing_store_unreadable' => 'the kept licence could not be read',
             'licensing_store_unwritable' => 'the licence could not be kept: storage is not writable',
+            'developer_access_malformed' => 'the server answer is damaged',
+            'developer_access_unsupported' => 'the site does not know this access format yet, update the site',
+            'developer_access_signature_malformed' => 'the signature is damaged',
+            'developer_access_key_revoked' => 'the signing key is revoked',
+            'developer_access_key_unknown' => 'it is signed by an unknown key',
+            'developer_access_signature_invalid' => 'the signature does not match',
+            'developer_access_other_product' => 'the access was issued for another product',
+            'developer_access_from_future' => 'the issue date has not come yet, check the server clock',
         ],
         'reasons' => [
             'licence_refreshed' => 'The licence is refreshed.',
@@ -154,7 +162,7 @@ return [
             'developer_key_revoked' => 'The developer key was revoked: the site is no longer a development copy. Ask SIMAI for a new key.',
             'developer_key_expired' => 'The developer key has ended: the site is no longer a development copy. Ask SIMAI to extend it.',
         ],
-        // The card «Developer key» (SiteDeveloperKey, Specs §5.6): its state and what an access that did not verify means.
+        // The card «Developer key» (SiteDeveloperKey, Specs §5.6); an access that did not verify is said by `details` above.
         'developer' => [
             'title' => 'Developer key',
             'description' => 'A partner developer key makes this site a development copy and opens the closed packages it lists.',
@@ -176,16 +184,6 @@ return [
                 'revoked' => 'Revoked',
                 'unknown' => 'The server does not know this key',
                 'invalid' => 'The access did not verify',
-            ],
-            'details' => [
-                'developer_access_malformed' => 'the server answer is damaged',
-                'developer_access_unsupported' => 'the site does not know this access format yet, update the site',
-                'developer_access_signature_malformed' => 'the signature is damaged',
-                'developer_access_key_revoked' => 'the signing key is revoked',
-                'developer_access_key_unknown' => 'it is signed by an unknown key',
-                'developer_access_signature_invalid' => 'the signature does not match',
-                'developer_access_other_product' => 'the access was issued for another product',
-                'developer_access_from_future' => 'the issue date has not come yet, check the server clock',
             ],
         ],
     ],

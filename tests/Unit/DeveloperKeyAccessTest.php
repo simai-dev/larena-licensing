@@ -259,6 +259,10 @@ foreach (['ru', 'en'] as $lang) {
     foreach (SiteDeveloperKey::REASONS as $code) {
         check(is_string($words['licence']['reasons'][$code] ?? null), $lang . ' words for ' . $code);
     }
+    foreach (['developer_access_malformed', 'developer_access_unsupported', 'developer_access_signature_malformed', 'developer_access_key_revoked',
+        'developer_access_key_unknown', 'developer_access_signature_invalid', 'developer_access_other_product', 'developer_access_from_future'] as $detail) {
+        check(is_string($words['licence']['details'][$detail] ?? null), $lang . ' words for the detail ' . $detail);
+    }
     foreach (DeveloperAccessState::cases() as $state) {
         check(is_string($words['licence']['developer']['states'][$state->value] ?? null), $lang . ' words for the state ' . $state->value);
     }

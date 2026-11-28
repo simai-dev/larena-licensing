@@ -105,6 +105,14 @@ return [
             'licensing_snapshot_unsupported' => 'этот формат лицензии сайт ещё не знает, обновите сайт',
             'licensing_store_unreadable' => 'не удалось прочитать сохранённую лицензию',
             'licensing_store_unwritable' => 'не удалось сохранить лицензию: нет записи в папку storage',
+            'developer_access_malformed' => 'ответ сервера повреждён',
+            'developer_access_unsupported' => 'этот формат доступа сайт ещё не знает, обновите сайт',
+            'developer_access_signature_malformed' => 'подпись повреждена',
+            'developer_access_key_revoked' => 'ключ подписи отозван',
+            'developer_access_key_unknown' => 'подпись сделана неизвестным ключом',
+            'developer_access_signature_invalid' => 'подпись не совпадает',
+            'developer_access_other_product' => 'доступ выдан для другого продукта',
+            'developer_access_from_future' => 'дата выдачи ещё не наступила, проверьте часы сервера',
         ],
         'reasons' => [
             'licence_refreshed' => 'Лицензия обновлена.',
@@ -154,7 +162,7 @@ return [
             'developer_key_revoked' => 'Ключ разработчика отозван: сайт больше не копия для разработки. Обратитесь в SIMAI за новым ключом.',
             'developer_key_expired' => 'Срок ключа разработчика закончился: сайт больше не копия для разработки. Обратитесь в SIMAI за продлением.',
         ],
-        // The card «Ключ разработчика» (SiteDeveloperKey, Specs §5.6): its state and what an access that did not verify means.
+        // The card «Ключ разработчика» (SiteDeveloperKey, Specs §5.6); an access that did not verify is said by `details` above.
         'developer' => [
             'title' => 'Ключ разработчика',
             'description' => 'Ключ партнёра-разработчика делает этот сайт копией для разработки и открывает закрытые пакеты, которые в нём перечислены.',
@@ -176,16 +184,6 @@ return [
                 'revoked' => 'Отозван',
                 'unknown' => 'Сервер не знает этот ключ',
                 'invalid' => 'Доступ не прошёл проверку',
-            ],
-            'details' => [
-                'developer_access_malformed' => 'ответ сервера повреждён',
-                'developer_access_unsupported' => 'этот формат доступа сайт ещё не знает, обновите сайт',
-                'developer_access_signature_malformed' => 'подпись повреждена',
-                'developer_access_key_revoked' => 'ключ подписи отозван',
-                'developer_access_key_unknown' => 'подпись сделана неизвестным ключом',
-                'developer_access_signature_invalid' => 'подпись не совпадает',
-                'developer_access_other_product' => 'доступ выдан для другого продукта',
-                'developer_access_from_future' => 'дата выдачи ещё не наступила, проверьте часы сервера',
             ],
         ],
     ],

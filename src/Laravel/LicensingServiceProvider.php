@@ -16,13 +16,17 @@ use Larena\Licensing\Laravel\Console\LicensingStatusCommand;
 use Larena\Licensing\Laravel\Console\LicensingTrialCommand;
 use Larena\Licensing\Site\DevelopmentAccess;
 use Larena\Licensing\Site\FileSnapshotStore;
+use Larena\Licensing\Site\PlanDowngrades;
+use Larena\Licensing\Site\RemovedAddons;
 use Larena\Licensing\Site\SiteAddons;
 use Larena\Licensing\Site\SiteCoupon;
+use Larena\Licensing\Site\SiteDataAccess;
 use Larena\Licensing\Site\SiteKeyStore;
 use Larena\Licensing\Site\SiteLicence;
 use Larena\Licensing\Site\SiteLicensing;
 use Larena\Licensing\Site\SiteLicensingRuntime;
 use Larena\Licensing\Site\SiteTrial;
+use Larena\Licensing\Site\SiteUsage;
 use Larena\Licensing\Site\SnapshotSource;
 use Larena\Licensing\Site\SnapshotStore;
 use Larena\Licensing\Site\SnapshotVerifier;
@@ -35,7 +39,10 @@ use Larena\Licensing\Site\TrustedKeys;
  * read model {@see SiteCapabilities}, the commands
  * `larena:licensing:refresh|load|status|trial`, «Попробовать бесплатно» ({@see SiteTrial}), the admin's licence section
  * ({@see SiteLicence}, {@see SiteCoupon}, {@see SiteAddons}), a daily refresh through the scheduler, and the licence in the admin's
- * alert bar where the admin has one. No table, no route, nothing on the public site.
+ * alert bar where the admin has one; the data rules of matrices 20 and 26 ({@see SiteDataAccess}: a removed addon's data
+ * read-only, a plan downgrade read-only above the limit after the grace period, export always) with the route
+ * middleware `larena.licensing.write` and the counters packages register in {@see SiteUsage}. No table, no route,
+ * nothing on the public site.
  */
 final class LicensingServiceProvider extends ServiceProvider
 {
@@ -108,6 +115,26 @@ final class LicensingServiceProvider extends ServiceProvider
             $app->make(SiteLicensing::class),
             static fn (): SnapshotSource => $app->make(SnapshotSource::class),
         ));
+        // Matrices 20 and 26: what may be done with a function's data. Packages register their counters in SiteUsage.
+        $this->app->singleton(SiteUsage::class, static fn (): SiteUsage => new SiteUsage());
+        $this->app->singletonIf(RemovedAddons::class, static fn (Application $app): RemovedAddons
+            => new RemovedAddons(self::path($app, 'removed_addons_path', 'removed-addons.json')));
+        $this->app->singletonIf(PlanDowngrades::class, static fn (Application $app): PlanDowngrades
+            => new PlanDowngrades(self::path($app, 'downgrades_path', 'downgrades.json')));
+        $this->app->bind(SiteDataAccess::class, static function (Application $app): SiteDataAccess {
+            $days = $app->make(ConfigRepository::class)->get('larena-licensing.downgrade_grace_days', 30);
+
+            return new SiteDataAccess(
+                $app->make(SiteLicensing::class),
+                $app->make(CapabilityCatalog::class),
+                $app->make(RemovedAddons::class),
+                $app->make(PlanDowngrades::class),
+                $app->make(SiteUsage::class),
+                self::installed(...),
+                is_numeric($days) ? max(0, (int) $days) : 30,
+            );
+        });
+
         $this->app->bind(SiteAddons::class, static function (Application $app): SiteAddons {
             $config = $app->make(ConfigRepository::class);
             $path = $config->get('larena-licensing.addons_path');
@@ -118,8 +145,9 @@ final class LicensingServiceProvider extends ServiceProvider
                 $app->make(CapabilityCatalog::class),
                 static fn (): SnapshotSource => $app->make(SnapshotSource::class),
                 is_string($path) && $path !== '' ? $path : $app->storagePath('app/larena/licensing/addons.json'),
-                static fn (string $package): bool => class_exists(\Composer\InstalledVersions::class) && \Composer\InstalledVersions::isInstalled($package),
+                self::installed(...),
                 is_string($shop) && str_starts_with(strtolower(trim($shop)), 'https://') ? trim($shop) : null,
+                $app->make(RemovedAddons::class),
             );
         });
 
@@ -148,6 +176,15 @@ final class LicensingServiceProvider extends ServiceProvider
                         }
                     },
                     static fn (string $key, array $replace): string => (string) $app->make('translator')->get('larena-licensing::licensing.alerts.' . $key, $replace),
+                    static fn (): SiteDataAccess => $app->make(SiteDataAccess::class),
+                    static function (string $name) use ($app): ?string {
+                        try {
+                            return (string) $app->make(\Illuminate\Contracts\Routing\UrlGenerator::class)->route($name, [], false);
+                        } catch (\Throwable) {
+                            return null;
+                        }
+                    },
+                    static fn (int $days): string => (string) $app->make('translator')->choice('larena-licensing::licensing.alerts.days', $days),
                 ));
             });
         }
@@ -157,6 +194,11 @@ final class LicensingServiceProvider extends ServiceProvider
     {
         $this->loadTranslationsFrom(__DIR__ . '/../../resources/lang', 'larena-licensing');
         $this->publishes([__DIR__ . '/../../config/larena-licensing.php' => $this->app->configPath('larena-licensing.php')], 'larena-licensing-config');
+
+        // `larena.licensing.write:<capability>[,<limit>[,<operation>]]` for the write routes of the packages that own the data.
+        if ($this->app->bound('router') && method_exists($router = $this->app->make('router'), 'aliasMiddleware')) {
+            $router->aliasMiddleware(LicensingWriteGuard::ALIAS, LicensingWriteGuard::class);
+        }
 
         if ($this->app->runningInConsole()) {
             $this->commands([LicensingRefreshCommand::class, LicensingLoadCommand::class, LicensingStatusCommand::class, LicensingTrialCommand::class]);
@@ -179,6 +221,20 @@ final class LicensingServiceProvider extends ServiceProvider
                     ->withoutOverlapping();
             });
         }
+    }
+
+    /** Whether a package is installed in the running release (Composer's generated list). */
+    private static function installed(string $package): bool
+    {
+        return class_exists(\Composer\InstalledVersions::class) && \Composer\InstalledVersions::isInstalled($package);
+    }
+
+    /** A kept file of the configuration, else `storage/app/larena/licensing/<file>`. */
+    private static function path(Application $app, string $key, string $file): string
+    {
+        $path = $app->make(ConfigRepository::class)->get('larena-licensing.' . $key);
+
+        return is_string($path) && $path !== '' ? $path : $app->storagePath('app/larena/licensing/' . $file);
     }
 
     /** The update sources with the site key: `$key` when given (a key just entered), else the site's own. */

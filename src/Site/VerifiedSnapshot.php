@@ -11,7 +11,8 @@ use Larena\Licensing\Enums\EntitlementStatus;
 /**
  * A `larena.entitlement` snapshot whose signature verified over its exact bytes. The fields are the registration
  * server's (schema_version 1) plus the site fields it may add: `site_hosts`, `updates_until`, `fresh_until` and
- * `trials` (the exact end of each running trial) and `licence_until` (when the licence ends, for the admin).
+ * `trials` (the exact end of each running trial), `licence_until` (when the licence ends, for the admin) and `limits`
+ * (what the plan allows at most: `{"storage.records": 1000}`; a limit it does not name is not limited).
  */
 final readonly class VerifiedSnapshot implements EntitlementSnapshot
 {
@@ -43,7 +44,15 @@ final readonly class VerifiedSnapshot implements EntitlementSnapshot
         public array $trials = [],
         /** When the licence itself ends (`licence_until`, optional): shown in the admin, never a gate on the site. */
         public ?DateTimeImmutable $licenceUntil = null,
+        /** @var array<string,int> What the plan allows at most (`limits`, optional): limit id => count. */
+        public array $limits = [],
     ) {
+    }
+
+    /** How many the plan allows of one limit (`storage.records`); null when the snapshot names no such limit. */
+    public function limit(string $id): ?int
+    {
+        return $this->limits[$id] ?? null;
     }
 
     /** When the running trial of a capability ends, as the snapshot says in `trials`; null when it names none. */

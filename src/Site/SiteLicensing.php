@@ -77,7 +77,7 @@ final class SiteLicensing
         // stops offering it, the public site is never touched. The clock cannot be set back past the snapshot's issue.
         $trialEnd = $status->snapshot->trialEnd($capability);
         if ($trialEnd !== null) {
-            $now = max($this->now(), $status->snapshot->issuedAt);
+            $now = max($this->clock(), $status->snapshot->issuedAt);
             if ($now > $trialEnd) {
                 return new SiteLicenseDecision($capability, false, 'trial_ended', $status->state);
             }
@@ -109,6 +109,30 @@ final class SiteLicensing
         }
 
         return new SiteLicenseDecision($package, true, 'updates_within_period', $status->state);
+    }
+
+    /**
+     * How many the plan allows of one limit (`storage.records`), from the snapshot's `limits` while its capabilities
+     * count. Null: not limited (no such limit, a test address, or no snapshot that counts: then the capability itself
+     * is what is closed).
+     */
+    public function limit(string $id): ?int
+    {
+        $status = $this->status();
+        if ($status->state === LicensingState::Development || !$status->capabilitiesCount()) {
+            return null;
+        }
+
+        return $status->snapshot?->limit($id);
+    }
+
+    /** The site's «now»: the clock, never earlier than the latest time seen or the kept snapshot's issue. */
+    public function now(): DateTimeImmutable
+    {
+        $now = $this->clock();
+        $issued = $this->status()->snapshot?->issuedAt;
+
+        return $issued !== null && $issued > $now ? $issued : $now;
     }
 
     public function updatesUntil(string $package): ?DateTimeImmutable
@@ -159,7 +183,7 @@ final class SiteLicensing
      */
     public function accept(string $envelopeJson, string $origin): VerifiedSnapshot
     {
-        $now = $this->now();
+        $now = $this->clock();
         $envelope = SnapshotVerifier::envelope($envelopeJson);
         $snapshot = $this->verifier->verify($envelope, $now);
         $this->checkSite($snapshot, $origin);
@@ -178,7 +202,7 @@ final class SiteLicensing
     /** Notes the current time as seen, so a clock set back later is caught. */
     public function markSeen(): void
     {
-        $this->store->seen($this->now());
+        $this->store->seen($this->clock());
     }
 
     private function evaluate(): SiteLicenseStatus
@@ -198,7 +222,7 @@ final class SiteLicensing
             return new SiteLicenseStatus(LicensingState::Invalid, $refused->reason());
         }
 
-        $clock = $this->now();
+        $clock = $this->clock();
         $latest = max($kept->seenAt, $snapshot->issuedAt);
         $clockSetBack = $clock->getTimestamp() + SnapshotVerifier::CLOCK_SKEW_SECONDS < $latest->getTimestamp();
         $now = $clock > $latest ? $clock : $latest;
@@ -242,7 +266,7 @@ final class SiteLicensing
         }
     }
 
-    private function now(): DateTimeImmutable
+    private function clock(): DateTimeImmutable
     {
         return ($this->clock !== null ? ($this->clock)() : new DateTimeImmutable())->setTimezone(new DateTimeZone('UTC'));
     }

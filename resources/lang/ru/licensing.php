@@ -12,6 +12,35 @@ return [
         'revoked' => 'Лицензия отозвана. Платные возможности закрыты, данные сохранены.',
         'missing' => 'Лицензия ещё не проверена: платные возможности закрыты.',
         'invalid' => 'Снимок лицензии не принят (:reason). Платные возможности закрыты.',
+        // Matrix 20: an addon whose code was removed; its data stays, read-only.
+        'addon_removed' => 'Дополнение удалено — данные сохранены, только чтение (:package, с :date). Чтобы снова редактировать, установите его снова, попробуйте или купите.',
+        // Matrix 26: a lower plan; :limit is the words of limits.<id>.
+        'downgrade_grace' => 'Тариф понижен: через :days :days_word сверх лимита — только чтение (:limit: :used из :allowed, до :date). Выгрузка доступна всегда.',
+        'downgrade_read_only' => 'Тариф понижен: сверх лимита — только чтение (:limit: :used из :allowed). Чтение, удаление и выгрузка доступны.',
+        'days' => 'день|дня|дней',
+        'actions' => [
+            'addon_removed' => 'Дополнения',
+            'downgrade_grace' => 'Тариф и дополнения',
+            'downgrade_read_only' => 'Тариф и дополнения',
+        ],
+        // The limits a snapshot may name (`limits`), counted by the packages that own the data.
+        'limits' => [
+            'storage' => ['records' => 'записи'],
+            'core' => ['sites' => 'сайты'],
+            'access' => ['users' => 'пользователи'],
+        ],
+    ],
+    // Why a write to a function's data was refused (SiteDataAccess, the larena.licensing.write middleware). Data is never lost.
+    'data' => [
+        'read_only' => 'Только чтение: изменения сейчас недоступны, данные сохранены.',
+        'addon_removed' => 'Дополнение удалено — данные сохранены, только чтение. Чтобы снова редактировать, установите дополнение снова, попробуйте или купите его.',
+        'plan_limit_exceeded' => 'Тариф понижен: сверх лимита — только чтение (:used из :allowed). Удалите лишнее или смените тариф; выгрузка доступна.',
+        'plan_limit_reached' => 'Достигнут лимит тарифа (:allowed). Чтобы добавить ещё, смените тариф.',
+        'capability_not_entitled' => 'Этой функции нет в лицензии: данные сохранены, только чтение.',
+        'trial_ended' => 'Пробный период закончился: данные сохранены, только чтение.',
+        'licence_revoked' => 'Лицензия отозвана: данные сохранены, только чтение.',
+        'licence_suspended' => 'Лицензия приостановлена: данные сохранены, только чтение.',
+        'snapshot_missing' => 'Лицензия ещё не проверена: данные сохранены, только чтение.',
     ],
     // «Попробовать бесплатно» (larena:licensing:trial and the admin): every reason a trial ends with.
     'trial' => [

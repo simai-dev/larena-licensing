@@ -12,6 +12,35 @@ return [
         'revoked' => 'The licence was revoked. Paid capabilities are closed; data is kept.',
         'missing' => 'The licence has not been checked yet: paid capabilities are closed.',
         'invalid' => 'The licence snapshot was not accepted (:reason). Paid capabilities are closed.',
+        // Matrix 20: an addon whose code was removed; its data stays, read-only.
+        'addon_removed' => 'Addon removed — data kept, read-only (:package, since :date). To edit again, install it again, try it or buy it.',
+        // Matrix 26: a lower plan; :limit is the words of limits.<id>.
+        'downgrade_grace' => 'Plan downgraded: in :days :days_word everything above the limit becomes read-only (:limit: :used of :allowed, until :date). Export is always available.',
+        'downgrade_read_only' => 'Plan downgraded: read-only above the limit (:limit: :used of :allowed). Reading, deleting and export are available.',
+        'days' => 'day|days',
+        'actions' => [
+            'addon_removed' => 'Addons',
+            'downgrade_grace' => 'Plan and addons',
+            'downgrade_read_only' => 'Plan and addons',
+        ],
+        // The limits a snapshot may name (`limits`), counted by the packages that own the data.
+        'limits' => [
+            'storage' => ['records' => 'records'],
+            'core' => ['sites' => 'sites'],
+            'access' => ['users' => 'users'],
+        ],
+    ],
+    // Why a write to a function's data was refused (SiteDataAccess, the larena.licensing.write middleware). Data is never lost.
+    'data' => [
+        'read_only' => 'Read-only: changes are not available now; the data is kept.',
+        'addon_removed' => 'Addon removed — data kept, read-only. To edit again, install the addon again, try it or buy it.',
+        'plan_limit_exceeded' => 'Plan downgraded: read-only above the limit (:used of :allowed). Delete what is extra or change the plan; export is available.',
+        'plan_limit_reached' => 'The plan limit is reached (:allowed). Change the plan to add more.',
+        'capability_not_entitled' => 'This capability is not in the licence: the data is kept, read-only.',
+        'trial_ended' => 'The free trial has ended: the data is kept, read-only.',
+        'licence_revoked' => 'The licence was revoked: the data is kept, read-only.',
+        'licence_suspended' => 'The licence is suspended: the data is kept, read-only.',
+        'snapshot_missing' => 'The licence has not been checked yet: the data is kept, read-only.',
     ],
     // «Попробовать бесплатно» (larena:licensing:trial and the admin): every reason a trial ends with.
     'trial' => [

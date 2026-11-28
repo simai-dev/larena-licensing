@@ -20,6 +20,7 @@ use RuntimeException;
  * The list is not signed: what the site may run stays the signed snapshot, so each addon's state is decided here again
  * from {@see SiteLicensing} (held: every capability allowed; trial: allowed through a running trial; available: not).
  * Without a kept list the paid, trial-eligible functions of the shipped catalog stand in, one addon per package.
+ * `removed` (with `removed_at`): the addon's code was removed and its data is kept read-only ({@see RemovedAddons}).
  */
 final readonly class SiteAddons
 {
@@ -40,13 +41,14 @@ final readonly class SiteAddons
         private string $path,
         private Closure $installed,
         private ?string $shopUrl = null,
+        private ?RemovedAddons $removed = null,
     ) {
     }
 
     /**
      * @return array{source: string, fetched_at: ?string, addons: list<array{offer: string, title: ?string, title_key: ?string,
      *     capabilities: list<string>, packages: list<string>, state: string, until: ?string, shop_url: ?string, installed: bool,
-     *     trial_capability: ?string, trial_days: ?int}>}
+     *     trial_capability: ?string, trial_days: ?int, removed: bool, removed_at: ?string}>}
      */
     public function list(): array
     {
@@ -158,6 +160,14 @@ final readonly class SiteAddons
         foreach ($offer['packages'] as $package) {
             $installed = $installed || ($this->installed)($package);
         }
+        // Matrix 20: an addon whose code was removed keeps its data read-only; «Установить снова», «Попробовать», «Купить».
+        $removedAt = null;
+        if (!$installed && $this->removed !== null) {
+            $kept = $this->removed->all();
+            foreach ($offer['packages'] as $package) {
+                $removedAt ??= $kept[$package]['removed_at'] ?? null;
+            }
+        }
 
         return [
             'offer' => $offer['offer'],
@@ -171,6 +181,8 @@ final readonly class SiteAddons
             'installed' => $installed,
             'trial_capability' => $trial,
             'trial_days' => $days,
+            'removed' => $removedAt !== null,
+            'removed_at' => $removedAt,
         ];
     }
 

@@ -23,6 +23,8 @@ site's own.
   `updates_until` (`{"<package>|*": "<ATOM date>"}`) and `fresh_until` (how long it stays fresh; at most a year),
   and `trials` (`{"<capability>": "<ATOM end>"}`: the exact end of each trial that alone holds a listed
   capability). The trial end shown for a function is `trials[<capability>]`, else, while the status is `trial`, `fresh_until`.
+  `limits` (`{"<limit id>": <count>}`, e.g. `{"storage.records": 1000}`) is what the plan allows at most; a limit it
+  does not name is not limited.
 - **Keys.** `config/larena-entitlement-keys.php` of the site plus `LARENA_LICENSING_TRUSTED_KEYS` (`id=base64,…`);
   revoked ids (`LARENA_LICENSING_REVOKED_KEY_IDS`, and the update client's) win. Not the release keys: the snapshot
   key is online, the release key offline.
@@ -30,8 +32,19 @@ site's own.
   test addresses and the trial are shared rules: they live in Specs only, see [Shared rules](#shared-rules). Here:
   anything not allowed is denied with a reason code (`snapshot_missing`, `licensing_signature_invalid`,
   `licensing_key_revoked`, `licence_revoked`, `capability_not_entitled`, `trial_ended`, …).
+- **Data (matrices 20, 26).** `Site\SiteDataAccess` answers on the server, before a write, what may be done with a
+  function's data; nothing is ever dropped, reading and export are always allowed. A removed addon
+  (`addonRemoved($package)`, written by the update client's `larena:update:remove`) is read-only (`addon_removed`) until
+  its package is installed again (`addonInstalled`), which brings editing back on the same data. Above a plan limit
+  counted by the owning package (`Site\SiteUsage::register('<limit id>', fn (): int => …)`) everything works through
+  the grace period (`downgrade_grace_days`, 30, configuration data) with a warning (`plan_downgrade_grace`), then
+  creating and editing are refused (`plan_limit_exceeded`), deleting stays; at the limit one more is `plan_limit_reached`.
+  Write routes take the middleware `larena.licensing.write:<capability>[,<limit>[,<operation>]]` (403 or back with the
+  words); services call `assertWrite()` (`Site\SiteDataReadOnly`). The alert bar says «Дополнение удалено — данные
+  сохранены, только чтение» and «Тариф понижен: через N дней сверх лимита — только чтение» with «Дополнения».
 - **Store.** Files in `storage/app/larena/licensing/`: `snapshot.json` (the kept snapshot), `site-key` (a key entered in
-  the admin, 0600; `LARENA_UPDATE_SITE_KEY` stands over it) and `addons.json` (the addon list); no table, no migration.
+  the admin, 0600; `LARENA_UPDATE_SITE_KEY` stands over it), `addons.json` (the addon list), `removed-addons.json`
+  (removed addons, data kept) and `downgrades.json` (since when the site is above each limit); no table, no migration.
 - **Commands.** `larena:licensing:refresh` (daily through the scheduler while the site has a site key; the update
   client's sources, site key and timeouts), `larena:licensing:load <file>` (sites without network; the file must name
   the site's address), `larena:licensing:status`, `larena:licensing:trial <capability>`. They print codes only, never a key.

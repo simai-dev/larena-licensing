@@ -35,6 +35,15 @@ return [
     // The addon list kept from Larena Server's `GET <source>/addons`; empty: storage/app/larena/licensing/addons.json.
     'addons_path' => env('LARENA_LICENSING_ADDONS_PATH'),
 
+    // Matrix 20: addons whose code was removed and whose data is kept read-only; empty: storage/app/larena/licensing/removed-addons.json.
+    'removed_addons_path' => env('LARENA_LICENSING_REMOVED_ADDONS_PATH'),
+
+    // Matrix 26, plan downgrade: above a limit of the snapshot (`limits`) everything still works this many days with a
+    // warning, then creation and editing above the limit are refused; reading, deleting and export stay. Owner data
+    // (2026-11-28: 30 days), not code. Since when the site is above each limit: storage/app/larena/licensing/downgrades.json.
+    'downgrade_grace_days' => (int) env('LARENA_LICENSING_DOWNGRADE_GRACE_DAYS', 30),
+    'downgrades_path' => env('LARENA_LICENSING_DOWNGRADES_PATH'),
+
     // «Купить» when an addon names no shop page of its own: the external shop's address (https), or empty for coupons only.
     'shop_url' => env('LARENA_LICENSING_SHOP_URL'),
 

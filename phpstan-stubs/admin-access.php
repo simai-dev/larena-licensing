@@ -18,6 +18,13 @@ namespace Larena\Admin\Alerts {
         case Info = 'info';
     }
 
+    final class AdminAlertAction
+    {
+        public function __construct(public string $label, public string $href)
+        {
+        }
+    }
+
     final class AdminAlert
     {
         public function __construct(

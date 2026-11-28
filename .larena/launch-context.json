@@ -104,7 +104,16 @@
     "src/Site/SiteKeyStore.php",
     "src/Site/SiteLicence.php",
     "tests/Unit/SiteLicenceSectionTest.php",
-    "tests/Unit/SpecsLinksCheckTest.php"
+    "tests/Unit/SpecsLinksCheckTest.php",
+    "src/Laravel/LicensingWriteGuard.php",
+    "src/Site/JsonFile.php",
+    "src/Site/PlanDowngrades.php",
+    "src/Site/RemovedAddons.php",
+    "src/Site/SiteDataAccess.php",
+    "src/Site/SiteDataDecision.php",
+    "src/Site/SiteDataReadOnly.php",
+    "src/Site/SiteUsage.php",
+    "tests/Unit/SiteDataAccessTest.php"
   ],
   "forbidden_files": [
     "src/Runtime/SnapshotLicensingRuntime.php",

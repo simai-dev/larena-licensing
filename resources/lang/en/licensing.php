@@ -20,6 +20,7 @@ return [
         'downgrade_read_only' => 'Plan downgraded: read-only above the limit (:limit: :used of :allowed). Reading, deleting and export are available.',
         // Matrix 10b (variant C): a product or addon keeps working, its updates have ended.
         'updates_ended' => 'Updates for :name ended on :date — renew to keep receiving fixes.',
+        'updates_ended_addon' => 'Updates for the addon «:name» ended on :date — renew to keep receiving fixes.',
         'product' => 'Larena',
         'days' => 'day|days',
         'actions' => [

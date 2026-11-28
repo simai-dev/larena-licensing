@@ -94,7 +94,7 @@ final readonly class LicensingAdminSignal
             }
             $seen[$id] = true;
             $title = is_string($addon['title'] ?? null) && $addon['title'] !== '' ? $addon['title'] : (string) ($addon['offer'] ?? '');
-            $signals[] = new self($id, 'info', 'updates_ended', ['name' => $title, 'date' => self::day($addon['until'])]
+            $signals[] = new self($id, 'info', 'updates_ended_addon', ['name' => $title, 'date' => self::day($addon['until'])]
                 + (is_string($addon['title_key'] ?? null) && ($addon['title'] ?? null) === null ? ['name_key' => $addon['title_key']] : []), self::ADDONS_ROUTE);
         }
 

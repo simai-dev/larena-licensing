@@ -265,7 +265,8 @@ check($endedOverview['updates_ended'] === ['larena/docara', '*'], 'the licence n
 $signals = LicensingAdminSignal::forUpdates($endedSite, $endedAddons->list()['addons']);
 check(count($signals) === 2 && $signals[0]->id === 'licensing:updates-ended:product' && $signals[0]->level === 'info' && $signals[0]->textKey === 'updates_ended'
     && $signals[0]->replace['date'] === '27.11.2026' && $signals[0]->route === LicensingAdminSignal::ADDONS_ROUTE, 'the product: one info alert, stable id');
-check($signals[1]->id === 'licensing:updates-ended:' . $docara && $signals[1]->replace === ['name' => 'Docara', 'date' => '27.11.2026'] && $signals[1]->level === 'info',
+check($signals[1]->id === 'licensing:updates-ended:' . $docara && $signals[1]->replace === ['name' => 'Docara', 'date' => '27.11.2026'] && $signals[1]->level === 'info' && $signals[1]->textKey === 'updates_ended_addon'
+    && str_contains((require __DIR__ . '/../../resources/lang/ru/licensing.php')['alerts']['updates_ended_addon'] ?? '', 'дополнения «:name»'),
     'the addon: one info alert per addon, id by its capability');
 check(LicensingAdminSignal::forUpdates($endedSite, $endedAddons->list()["addons"]) == $signals, 'the same ids each time');
 $futureSite = $fx->site($fx->folder() . '/snapshot.json', 'cms.example.com', '2026-11-28T12:00:00+00:00');

@@ -19,7 +19,9 @@ return [
         'downgrade_grace' => 'Тариф понижен: через :days :days_word сверх лимита — только чтение (:limit: :used из :allowed, до :date). Выгрузка доступна всегда.',
         'downgrade_read_only' => 'Тариф понижен: сверх лимита — только чтение (:limit: :used из :allowed). Чтение, удаление и выгрузка доступны.',
         // Matrix 10b (variant C): a product or addon keeps working, its updates have ended.
-        'updates_ended' => 'Обновления для :name закончились :date — продлите, чтобы получать исправления.',
+        'updates_ended' => 'Обновления :name закончились :date — продлите, чтобы получать исправления.',
+        // An addon by its title in quotes: «Обновления дополнения «ИИ-помощники» закончились 27.11.2026».
+        'updates_ended_addon' => 'Обновления дополнения «:name» закончились :date — продлите, чтобы получать исправления.',
         'product' => 'Larena',
         'days' => 'день|дня|дней',
         'actions' => [

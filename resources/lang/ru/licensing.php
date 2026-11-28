@@ -29,6 +29,7 @@ return [
             'downgrade_grace' => 'Тариф и дополнения',
             'downgrade_read_only' => 'Тариф и дополнения',
             'updates_ended' => 'Продлить',
+            'updates_ended_addon' => 'Продлить',
             'suspended' => 'Проверить лицензию',
             'revoked' => 'Лицензия',
         ],

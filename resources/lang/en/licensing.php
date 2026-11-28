@@ -28,6 +28,7 @@ return [
             'downgrade_grace' => 'Plan and addons',
             'downgrade_read_only' => 'Plan and addons',
             'updates_ended' => 'Renew',
+            'updates_ended_addon' => 'Renew',
             'suspended' => 'Check the licence',
             'revoked' => 'Licence',
         ],

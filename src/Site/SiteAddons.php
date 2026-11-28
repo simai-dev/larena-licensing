@@ -21,6 +21,7 @@ use RuntimeException;
  * from {@see SiteLicensing} (held: every capability allowed; trial: allowed through a running trial; available: not).
  * Without a kept list the paid, trial-eligible functions of the shipped catalog stand in, one addon per package.
  * `removed` (with `removed_at`): the addon's code was removed and its data is kept read-only ({@see RemovedAddons}).
+ * `updates_ended`: a held addon whose «updates until» is behind (matrix 10b): it keeps working, «Продлить» renews it.
  */
 final readonly class SiteAddons
 {
@@ -48,7 +49,7 @@ final readonly class SiteAddons
     /**
      * @return array{source: string, fetched_at: ?string, addons: list<array{offer: string, title: ?string, title_key: ?string,
      *     capabilities: list<string>, packages: list<string>, state: string, until: ?string, shop_url: ?string, installed: bool,
-     *     trial_capability: ?string, trial_days: ?int, removed: bool, removed_at: ?string}>}
+     *     trial_capability: ?string, trial_days: ?int, removed: bool, removed_at: ?string, updates_ended: bool}>}
      */
     public function list(): array
     {
@@ -143,6 +144,9 @@ final readonly class SiteAddons
         $development = $this->licensing->status()->state === LicensingState::Development;
         $state = !$allowed ? self::AVAILABLE : ($trialEnd !== null && !$development ? self::TRIAL : self::HELD);
         $until = $state === self::TRIAL ? $trialEnd?->format(DateTimeInterface::ATOM) : ($state === self::HELD ? $this->updatesUntil($offer['packages']) : null);
+        // Matrix 10b (variant C): a held addon whose «updates until» is behind keeps working, its updates have stopped.
+        $ended = $state === self::HELD && $until !== null && !$development
+            && $this->licensing->updatesEnded(new DateTimeImmutable($until));
         // A trial is offered on the first trial-eligible function of an addon the site does not hold.
         $trial = null;
         $days = null;
@@ -183,7 +187,25 @@ final readonly class SiteAddons
             'trial_days' => $days,
             'removed' => $removedAt !== null,
             'removed_at' => $removedAt,
+            'updates_ended' => $ended,
         ];
+    }
+
+    /**
+     * Where «Продлить» goes for a package of the licence (or `*`, the product): the shop of the addon that ships it, else
+     * the site's shop; null when neither is known (the coupon form is the way then).
+     */
+    public function shopFor(string $package): ?string
+    {
+        if ($package !== '*') {
+            foreach ($this->list()['addons'] as $addon) {
+                if (in_array($package, $addon['packages'], true) && $addon['shop_url'] !== null) {
+                    return $addon['shop_url'];
+                }
+            }
+        }
+
+        return $this->shopUrl;
     }
 
     /** @param list<string> $packages The earliest «updates until» of the addon's packages, from the signed snapshot. */

@@ -17,11 +17,15 @@ return [
         // Matrix 26: a lower plan; :limit is the words of limits.<id>.
         'downgrade_grace' => 'Plan downgraded: in :days :days_word everything above the limit becomes read-only (:limit: :used of :allowed, until :date). Export is always available.',
         'downgrade_read_only' => 'Plan downgraded: read-only above the limit (:limit: :used of :allowed). Reading, deleting and export are available.',
+        // Matrix 10b (variant C): a product or addon keeps working, its updates have ended.
+        'updates_ended' => 'Updates for :name ended on :date — renew to keep receiving fixes.',
+        'product' => 'Larena',
         'days' => 'day|days',
         'actions' => [
             'addon_removed' => 'Addons',
             'downgrade_grace' => 'Plan and addons',
             'downgrade_read_only' => 'Plan and addons',
+            'updates_ended' => 'Renew',
         ],
         // The limits a snapshot may name (`limits`), counted by the packages that own the data.
         'limits' => [

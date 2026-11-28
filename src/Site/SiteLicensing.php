@@ -149,6 +149,17 @@ final class SiteLicensing
         return $issued !== null && $issued > $now ? $issued : $now;
     }
 
+    /**
+     * Whether an «updates until» date is behind (matrix 10b, variant C): the day after it has begun in the site's «now»
+     * (UTC days). The installed code keeps working; only newer releases stop.
+     */
+    public function updatesEnded(DateTimeImmutable $until): bool
+    {
+        $utc = new DateTimeZone('UTC');
+
+        return $until->setTimezone($utc)->format('Y-m-d') < $this->now()->setTimezone($utc)->format('Y-m-d');
+    }
+
     public function updatesUntil(string $package): ?DateTimeImmutable
     {
         $status = $this->status();

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Larena\Licensing\Catalog\CapabilityCatalog;
+use Larena\Licensing\Site\LicensingAdminSignal;
 use Larena\Licensing\Site\SiteAddons;
 use Larena\Licensing\Site\SiteCoupon;
 use Larena\Licensing\Site\SiteKeyStore;
@@ -236,6 +237,44 @@ $server->down = false;
 $devAddons = new SiteAddons($fx->site($fx->folder() . '/snapshot.json', 'larena.test'), $catalog, static fn () => $source($siteKey), $fx->folder() . '/addons.json',
     static fn (string $package): bool => false);
 check($devAddons->get('larena-chat')['state'] === SiteAddons::HELD && $devAddons->get('larena-chat')['trial_capability'] === null, 'a test address holds every addon');
+
+// --- Matrix 10b (variant C): updates until a past day — the addon keeps working, its updates have ended; a future
+// date (or today) is unchanged. The licence says which packages ended, the admin bar one `info` per product or addon.
+$endedSite = $fx->site($fx->folder() . '/snapshot.json', 'cms.example.com', '2026-11-28T12:00:00+00:00');
+$endedSite->accept($fx->envelope($key, ['capabilities' => [$docara, $chat], 'issued_at' => '2026-11-28T10:00:00+00:00', 'valid_until' => '2026-12-28T10:00:00+00:00',
+    'updates_until' => ['larena/docara' => '2026-11-27T00:00:00+00:00', 'larena/chat' => '2027-06-01T00:00:00+00:00', '*' => '2026-11-27T00:00:00+00:00',
+        'larena/today' => '2026-11-28T00:00:00+00:00']]), 'refresh');
+check($endedSite->updatesEnded(new DateTimeImmutable('2026-11-27T23:59:59+00:00')) && !$endedSite->updatesEnded(new DateTimeImmutable('2026-11-28T00:00:00+00:00')),
+    'updates end the day after their date');
+$endedPath = $fx->folder() . '/addons.json';
+$endedAddons = new SiteAddons($endedSite, $catalog, static fn () => $source($siteKey), $endedPath, static fn (string $package): bool => true);
+$server->answers = ['/addons' => [200, json_encode(['schema' => 'larena.addon-list', 'schema_version' => 1, 'product' => 'larena', 'addons' => [
+    ['offer' => 'docara-addon', 'title' => 'Docara', 'capabilities' => [$docara], 'packages' => ['larena/docara'], 'shop_url' => 'https://shop.example.com/docara'],
+    ['offer' => 'chat-addon', 'title' => 'Чат', 'capabilities' => [$chat], 'packages' => ['larena/chat'], 'shop_url' => null],
+]], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]];
+check($endedAddons->refresh()->done, 'the list for ended updates');
+$ended = $endedAddons->get('docara-addon');
+check($ended['state'] === SiteAddons::HELD && $ended['updates_ended'] === true && $ended['until'] === '2026-11-27T00:00:00+00:00', 'a past updates date: held, updates ended');
+check($endedAddons->get('chat-addon')['updates_ended'] === false, 'a future updates date: nothing ended');
+check($endedAddons->shopFor('larena/docara') === 'https://shop.example.com/docara' && $endedAddons->shopFor('larena/chat') === null && $endedAddons->shopFor('*') === null,
+    '«Продлить» goes to the addon shop; none known: null (the coupon form)');
+check((new SiteAddons($endedSite, $catalog, static fn () => $source($siteKey), $endedPath, static fn (string $package): bool => true, 'https://shop.example.com/larena'))
+    ->shopFor('*') === 'https://shop.example.com/larena', 'the product renews in the site shop');
+$endedOverview = (new SiteLicence($endedSite, new SiteKeyStore($fx->folder() . '/site-key'), static fn (?string $given) => $source($given), null))->overview();
+check($endedOverview['updates_ended'] === ['larena/docara', '*'], 'the licence names the ended packages, not today\'s or a future one: ' . json_encode($endedOverview['updates_ended']));
+$signals = LicensingAdminSignal::forUpdates($endedSite, $endedAddons->list()['addons']);
+check(count($signals) === 2 && $signals[0]->id === 'licensing:updates-ended:product' && $signals[0]->level === 'info' && $signals[0]->textKey === 'updates_ended'
+    && $signals[0]->replace['date'] === '27.11.2026' && $signals[0]->route === LicensingAdminSignal::ADDONS_ROUTE, 'the product: one info alert, stable id');
+check($signals[1]->id === 'licensing:updates-ended:' . $docara && $signals[1]->replace === ['name' => 'Docara', 'date' => '27.11.2026'] && $signals[1]->level === 'info',
+    'the addon: one info alert per addon, id by its capability');
+check(LicensingAdminSignal::forUpdates($endedSite, $endedAddons->list()["addons"]) == $signals, 'the same ids each time');
+$futureSite = $fx->site($fx->folder() . '/snapshot.json', 'cms.example.com', '2026-11-28T12:00:00+00:00');
+$futureSite->accept($fx->envelope($key, ['capabilities' => [$docara], 'issued_at' => '2026-11-28T10:00:00+00:00', 'valid_until' => '2026-12-28T10:00:00+00:00',
+    'updates_until' => ['larena/docara' => '2027-11-27T00:00:00+00:00', '*' => '2027-11-27T00:00:00+00:00']]), 'refresh');
+$futureAddons = new SiteAddons($futureSite, $catalog, static fn () => $source($siteKey), $endedPath, static fn (string $package): bool => true);
+check($futureAddons->get('docara-addon')['updates_ended'] === false && LicensingAdminSignal::forUpdates($futureSite, $futureAddons->list()['addons']) === [], 'future dates: no mark, no alert');
+$devEnded = $fx->site($fx->folder() . '/snapshot.json', 'larena.test', '2026-11-28T12:00:00+00:00');
+check(LicensingAdminSignal::forUpdates($devEnded, []) === [], 'a test address: nothing ended');
 
 // --- Words for every reason, in both languages; the source never prints the key.
 foreach (['ru', 'en'] as $locale) {

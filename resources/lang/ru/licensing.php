@@ -17,11 +17,15 @@ return [
         // Matrix 26: a lower plan; :limit is the words of limits.<id>.
         'downgrade_grace' => 'Тариф понижен: через :days :days_word сверх лимита — только чтение (:limit: :used из :allowed, до :date). Выгрузка доступна всегда.',
         'downgrade_read_only' => 'Тариф понижен: сверх лимита — только чтение (:limit: :used из :allowed). Чтение, удаление и выгрузка доступны.',
+        // Matrix 10b (variant C): a product or addon keeps working, its updates have ended.
+        'updates_ended' => 'Обновления для :name закончились :date — продлите, чтобы получать исправления.',
+        'product' => 'Larena',
         'days' => 'день|дня|дней',
         'actions' => [
             'addon_removed' => 'Дополнения',
             'downgrade_grace' => 'Тариф и дополнения',
             'downgrade_read_only' => 'Тариф и дополнения',
+            'updates_ended' => 'Продлить',
         ],
         // The limits a snapshot may name (`limits`), counted by the packages that own the data.
         'limits' => [

@@ -56,7 +56,7 @@ final readonly class SiteLicence
      * What the page shows. Dates are ATOM; `updates_until` is package (or `*`) => date. Never the key.
      *
      * @return array{state:string, reason_code:string, licence_status:?string, licence_until:?string, issued_at:?string,
-     *     fresh_until:?string, updates_until:array<string,string>, trials:array<string,string>, capabilities:int,
+     *     fresh_until:?string, updates_until:array<string,string>, updates_ended:list<string>, trials:array<string,string>, capabilities:int,
      *     development:bool, clock_set_back:bool, key_set:bool, key_source:?string}
      */
     public function overview(): array
@@ -73,6 +73,9 @@ final readonly class SiteLicence
             'issued_at' => $atom($snapshot?->issuedAt),
             'fresh_until' => $atom($snapshot?->freshUntil()),
             'updates_until' => $snapshot === null ? [] : array_map(static fn (\DateTimeImmutable $date): string => $date->format(DateTimeInterface::ATOM), $snapshot->updatesUntil),
+            // Matrix 10b: the packages (or `*`) whose updates have ended; on a test address nothing ends.
+            'updates_ended' => $snapshot === null || $status->state === LicensingState::Development ? [] : array_map('strval', array_keys(array_filter(
+                $snapshot->updatesUntil, fn (\DateTimeImmutable $date): bool => $this->licensing->updatesEnded($date)))),
             'trials' => $snapshot === null ? [] : array_map(static fn (\DateTimeImmutable $date): string => $date->format(DateTimeInterface::ATOM), $snapshot->trials),
             'capabilities' => $snapshot === null ? 0 : count($snapshot->capabilities),
             'development' => $status->state === LicensingState::Development,

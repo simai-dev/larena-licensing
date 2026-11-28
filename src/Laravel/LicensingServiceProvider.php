@@ -185,6 +185,8 @@ final class LicensingServiceProvider extends ServiceProvider
                         }
                     },
                     static fn (int $days): string => (string) $app->make('translator')->choice('larena-licensing::licensing.alerts.days', $days),
+                    static fn (): array => $app->make(SiteAddons::class)->list()['addons'],
+                    static fn (string $key): string => (string) $app->make('translator')->get($key),
                 ));
             });
         }

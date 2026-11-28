@@ -54,6 +54,49 @@ final readonly class LicensingAdminSignal
         return $signals;
     }
 
+    /**
+     * Matrix 10b (variant C): «Обновления для <name> закончились <date> — продлите, чтобы получать исправления», one
+     * `info` per product or addon whose «updates until» is behind; it keeps working. The id stays the same for the
+     * product (`licensing:updates-ended:product`) and per addon by its first capability (the same whether the list came
+     * from the server or the catalog), so a person who hides it hides that one. `:name` is the addon's title; when
+     * `name_key` is given (a catalog title, the product) the caller says it in words. Nothing on a test address, and
+     * nothing for the product when the licence has ended (its own alert says so).
+     *
+     * @param list<array<string, mixed>> $addons SiteAddons::list()['addons']
+     * @return list<self>
+     */
+    public static function forUpdates(SiteLicensing $licensing, array $addons): array
+    {
+        $status = $licensing->status();
+        if ($status->snapshot === null || $status->state === LicensingState::Development) {
+            return [];
+        }
+        $signals = [];
+        $product = $status->snapshot->updatesUntil['*'] ?? null;
+        if ($product !== null && $status->state !== LicensingState::Expired && $licensing->updatesEnded($product)) {
+            $signals[] = new self('licensing:updates-ended:product', 'info', 'updates_ended',
+                ['name' => 'Larena', 'name_key' => 'larena-licensing::licensing.alerts.product', 'date' => $product->format('d.m.Y')], self::ADDONS_ROUTE);
+        }
+        $seen = [];
+        foreach ($addons as $addon) {
+            if (($addon['updates_ended'] ?? false) !== true || !is_string($addon['until'] ?? null) || !is_array($addon['capabilities'] ?? null)) {
+                continue;
+            }
+            $capabilities = array_values(array_filter($addon['capabilities'], 'is_string'));
+            sort($capabilities);
+            $id = 'licensing:updates-ended:' . ($capabilities[0] ?? (string) ($addon['offer'] ?? ''));
+            if (isset($seen[$id]) || preg_match('/\A[a-z0-9][a-z0-9._:-]{0,190}\z/D', $id) !== 1) {
+                continue;
+            }
+            $seen[$id] = true;
+            $title = is_string($addon['title'] ?? null) && $addon['title'] !== '' ? $addon['title'] : (string) ($addon['offer'] ?? '');
+            $signals[] = new self($id, 'info', 'updates_ended', ['name' => $title, 'date' => self::day($addon['until'])]
+                + (is_string($addon['title_key'] ?? null) && ($addon['title'] ?? null) === null ? ['name_key' => $addon['title_key']] : []), self::ADDONS_ROUTE);
+        }
+
+        return $signals;
+    }
+
     private static function day(string $atom): string
     {
         $date = \DateTimeImmutable::createFromFormat(DATE_ATOM, $atom);

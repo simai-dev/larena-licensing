@@ -126,6 +126,20 @@ final class SiteLicensing
         return $status->snapshot?->limit($id);
     }
 
+    /**
+     * When the main licence moved to an offer with lower limits (the snapshot's `downgraded_at`), while its
+     * capabilities count; null when the snapshot does not say.
+     */
+    public function downgradedAt(): ?DateTimeImmutable
+    {
+        $status = $this->status();
+        if ($status->state === LicensingState::Development || !$status->capabilitiesCount()) {
+            return null;
+        }
+
+        return $status->snapshot?->downgradedAt;
+    }
+
     /** The site's «now»: the clock, never earlier than the latest time seen or the kept snapshot's issue. */
     public function now(): DateTimeImmutable
     {

@@ -15,7 +15,7 @@ use JsonException;
  * Ed25519 over the exact entitlement bytes, by a key of {@see TrustedKeys}; a revoked id wins.
  *
  * The entitlement is `larena.entitlement` schema_version 1: `snapshot_key`, `site`, `product`, `status`,
- * `capabilities`, `issued_at`, `valid_until`, and optionally `site_hosts`, `updates_until`, `fresh_until`, `trials` and `limits`
+ * `capabilities`, `issued_at`, `valid_until`, and optionally `site_hosts`, `updates_until`, `fresh_until`, `trials`, `limits` and `downgraded_at`
  * (the site fields; see the package README). `trials` is `{"<capability>": "<ATOM end>"}` for the capabilities held
  * only by a running trial; each must be listed in `capabilities` and end no earlier than the issue date. Any other shape is refused. Every refusal is a {@see SnapshotRefused} with a
  * stable code; nothing of the snapshot or the signature goes into it.
@@ -116,6 +116,7 @@ final readonly class SnapshotVerifier
         $validUntil = self::date($data['valid_until']);
         $freshUntil = isset($data['fresh_until']) ? self::date($data['fresh_until']) : null;
         $licenceUntil = isset($data['licence_until']) ? self::date($data['licence_until']) : null;
+        $downgradedAt = isset($data['downgraded_at']) ? self::date($data['downgraded_at']) : null;
         if ($validUntil < $issuedAt || ($freshUntil !== null && $freshUntil < $issuedAt)) {
             throw new SnapshotRefused('licensing_snapshot_malformed');
         }
@@ -139,6 +140,7 @@ final readonly class SnapshotVerifier
             self::trials($data['trials'] ?? null, $capabilities, $issuedAt),
             $licenceUntil,
             self::limits($data['limits'] ?? null),
+            $downgradedAt,
         );
     }
 

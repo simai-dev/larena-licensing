@@ -24,7 +24,8 @@ site's own.
   and `trials` (`{"<capability>": "<ATOM end>"}`: the exact end of each trial that alone holds a listed
   capability). The trial end shown for a function is `trials[<capability>]`, else, while the status is `trial`, `fresh_until`.
   `limits` (`{"<limit id>": <count>}`, e.g. `{"storage.records": 1000}`) is what the plan allows at most; a limit it
-  does not name is not limited.
+  does not name is not limited. `downgraded_at` (ATOM) is when the main licence moved to an offer with lower limits:
+  the downgrade grace period starts there (else at the first sight above the limit); a later one restarts it.
 - **Keys.** `config/larena-entitlement-keys.php` of the site plus `LARENA_LICENSING_TRUSTED_KEYS` (`id=base64,…`);
   revoked ids (`LARENA_LICENSING_REVOKED_KEY_IDS`, and the update client's) win. Not the release keys: the snapshot
   key is online, the release key offline.

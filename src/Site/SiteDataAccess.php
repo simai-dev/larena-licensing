@@ -19,7 +19,7 @@ use Larena\Licensing\Catalog\CapabilityCatalog;
  * 2. the licensing reason ({@see SiteLicensing::decide()}) — the licence does not hold the function (data stays);
  * 3. above a plan limit (the snapshot's `limits`, counted by the owning package through {@see SiteUsage}):
  *    - more than the plan allows (a downgrade): during the grace period (`downgrade_grace_days`, configuration data,
- *      30 by default) everything works with a warning (`plan_downgrade_grace`); after it, creation and editing are
+ *      30 by default, from the snapshot's `downgraded_at`, else from the first sight above the limit) everything works with a warning (`plan_downgrade_grace`); after it, creation and editing are
  *      refused (`plan_limit_exceeded`) and deleting stays allowed, so the site can come back within the limit;
  *    - exactly at the limit: creating one more is refused (`plan_limit_reached`), editing is not.
  *
@@ -188,7 +188,9 @@ final readonly class SiteDataAccess
         if ($since === null) {
             return [$allowed, $count, null, null];
         }
-        $graceUntil = $since->modify('+' . max(0, $this->graceDays) . ' days');
+        // Larena Server's `downgraded_at` (the moment of the downgrade) stands over the first sight; a later one restarts it.
+        $start = $this->licensing->downgradedAt() ?? $since;
+        $graceUntil = $start->modify('+' . max(0, $this->graceDays) . ' days');
         $seconds = $graceUntil->getTimestamp() - $now->getTimestamp();
 
         return [$allowed, $count, $graceUntil, $seconds > 0 ? (int) ceil($seconds / 86400) : 0];

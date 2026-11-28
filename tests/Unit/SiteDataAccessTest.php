@@ -212,6 +212,34 @@ check($afterAccess->write($storage, SiteDataAccess::CREATE, 'storage.records')->
 $count = 120;
 check($afterAccess->write($storage, SiteDataAccess::CREATE, 'storage.records')->reasonCode === 'plan_downgrade_grace', 'a new downgrade starts a new grace period');
 
+// Larena Server's `downgraded_at`: the grace period starts there, not at the first sight; a later one restarts it.
+$atFolder = $fx->folder();
+$atUsage = new SiteUsage();
+$atUsage->register('storage.records', static fn (): int => 150);
+$downgraded = static function (string $at, string $now) use ($fx, $catalog, $atFolder, $atUsage): SiteDataAccess {
+    $licensing = $fx->site($fx->folder() . '/snapshot.json', now: $now, free: $catalog->freeIds());
+    $licensing->accept($fx->envelope('larena-entitlement-test', [
+        'capabilities' => [], 'limits' => ['storage.records' => 100], 'downgraded_at' => $at,
+        'issued_at' => '2026-11-25T10:00:00+00:00', 'fresh_until' => '2027-03-25T10:00:00+00:00', 'valid_until' => '2027-03-25T10:00:00+00:00',
+    ]), SnapshotStore::REFRESH);
+
+    return new SiteDataAccess($licensing, $catalog, new RemovedAddons($atFolder . '/removed.json'), new PlanDowngrades($atFolder . '/downgrades.json'),
+        $atUsage, static fn (string $package): bool => false, 30);
+};
+// First seen on 2026-12-20, but the server says the downgrade happened on 2026-11-10: 30 days from then are over.
+$decision = $downgraded('2026-11-10T09:00:00+00:00', '2026-12-20T12:00:00+00:00')->write($storage, SiteDataAccess::EDIT, 'storage.records');
+check(!$decision->allowed && $decision->reasonCode === 'plan_limit_exceeded' && $decision->graceUntil?->format(DATE_ATOM) === '2026-12-10T09:00:00+00:00',
+    'downgraded_at starts the grace period, not the first sight');
+check((new PlanDowngrades($atFolder . '/downgrades.json'))->all()['storage.records']['since'] === '2026-12-20T12:00:00+00:00', 'the first sight is still kept');
+$decision = $downgraded('2026-12-15T09:00:00+00:00', '2026-12-20T12:00:00+00:00')->write($storage, SiteDataAccess::EDIT, 'storage.records');
+check($decision->allowed && $decision->reasonCode === 'plan_downgrade_grace' && $decision->graceUntil?->format(DATE_ATOM) === '2027-01-14T09:00:00+00:00'
+    && $decision->daysLeft === 25, 'a later downgraded_at restarts the grace period');
+// Without downgraded_at the first sight counts (the new downgrade above was first seen on 2026-12-27).
+check($afterAccess->write($storage, SiteDataAccess::EDIT, 'storage.records')->graceUntil?->format(DATE_ATOM) === '2027-01-26T12:00:00+00:00',
+    'without downgraded_at the first sight counts');
+check(refusal(static fn () => $fx->site($fx->folder() . '/snapshot.json')->accept($fx->envelope('larena-entitlement-test', ['downgraded_at' => '2026-11-10']), SnapshotStore::REFRESH))
+    === 'licensing_snapshot_malformed', 'downgraded_at must be a date with its offset');
+
 // A limit the snapshot does not name, a counter that fails, a test address: nothing is limited.
 check($afterAccess->write($storage, SiteDataAccess::CREATE, 'access.users', 10_000)->allowed, 'a limit the snapshot does not name is not limited');
 $w['usage']->register('core.sites', static fn (): int => throw new RuntimeException('down'));

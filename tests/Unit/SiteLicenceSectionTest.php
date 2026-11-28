@@ -276,15 +276,40 @@ check($futureAddons->get('docara-addon')['updates_ended'] === false && Licensing
 $devEnded = $fx->site($fx->folder() . '/snapshot.json', 'larena.test', '2026-11-28T12:00:00+00:00');
 check(LicensingAdminSignal::forUpdates($devEnded, []) === [], 'a test address: nothing ended');
 
+// --- §5.2/§5.3: a suspended or revoked licence closes every paid addon with its reason (not «Можно подключить», no trial);
+// an expired one keeps what it holds. The overview gives the state and licence_until for every status.
+foreach (['active' => [SiteAddons::HELD, null], 'trial' => [SiteAddons::TRIAL, null], 'grace' => [SiteAddons::HELD, null], 'expired' => [SiteAddons::HELD, null],
+    'suspended' => [SiteAddons::CLOSED, 'licence_suspended'], 'revoked' => [SiteAddons::CLOSED, 'licence_revoked']] as $licence => [$addonState, $closedReason]) {
+    $statusSite = $fx->site($fx->folder() . '/snapshot.json', 'cms.example.com', '2026-11-28T12:00:00+00:00');
+    $statusSite->accept($fx->envelope($key, ['status' => $licence, 'capabilities' => [$docara], 'issued_at' => '2026-11-28T10:00:00+00:00', 'valid_until' => '2026-12-28T10:00:00+00:00',
+        'licence_until' => '2027-11-26T00:00:00+00:00', 'updates_until' => ['*' => '2026-11-27T00:00:00+00:00']]), 'refresh');
+    $statusAddons = new SiteAddons($statusSite, $catalog, static fn () => $source($siteKey), $endedPath, static fn (string $package): bool => true, 'https://shop.example.com/larena');
+    $docaraState = $statusAddons->get('docara-addon');
+    $chatState = $statusAddons->get('chat-addon');
+    check($docaraState['state'] === $addonState && $docaraState['closed_reason'] === $closedReason, "{$licence}: a held addon is {$addonState}, got {$docaraState['state']}");
+    check($closedReason === null ? $chatState['state'] === SiteAddons::AVAILABLE : ($chatState['state'] === SiteAddons::CLOSED && $chatState['closed_reason'] === $closedReason
+        && $chatState['trial_capability'] === null), "{$licence}: an addon not held is " . ($closedReason === null ? 'available' : 'closed, no trial'));
+    $statusOverview = (new SiteLicence($statusSite, new SiteKeyStore($fx->folder() . '/site-key'), static fn (?string $given) => $source($given), null))->overview();
+    $expected = in_array($licence, ['suspended', 'revoked', 'expired'], true) ? $licence : 'active';
+    check($statusOverview['state'] === $expected && $statusOverview['licence_status'] === $licence && $statusOverview['licence_until'] === '2027-11-26T00:00:00+00:00',
+        "{$licence}: the overview says {$expected} and licence_until, got " . json_encode([$statusOverview['state'], $statusOverview['licence_until']]));
+    $productEnded = array_filter(LicensingAdminSignal::forUpdates($statusSite, []), static fn ($signal): bool => $signal->id === 'licensing:updates-ended:product');
+    check(($productEnded !== []) === ($expected === 'active'), "{$licence}: the product's «updates ended» only while the licence runs (its own alert says the rest)");
+}
+
 // --- Words for every reason, in both languages; the source never prints the key.
 foreach (['ru', 'en'] as $locale) {
     $words = require $root . '/resources/lang/' . $locale . '/licensing.php';
     foreach ([...SiteLicence::REASONS, ...SiteCoupon::REASONS, 'addons_refreshed', 'addons_request_failed', 'addons_list_invalid'] as $reason) {
         check(is_string($words['licence']['reasons'][$reason] ?? null) && $words['licence']['reasons'][$reason] !== '', $locale . ' words for ' . $reason);
     }
-    foreach (['active', 'stale', 'expired', 'missing', 'invalid', 'development'] as $state) {
-        check(is_string($words['licence']['states'][$state] ?? null), $locale . ' words for state ' . $state);
+    foreach (['active', 'trial', 'grace', 'stale', 'expired', 'suspended', 'revoked', 'missing', 'invalid', 'development'] as $state) {
+        check(is_string($words['licence']['states'][$state] ?? null) && $words['licence']['states'][$state] !== '', $locale . ' words for state ' . $state);
     }
+    foreach (SiteAddons::CLOSING_REASONS as $reason) {
+        check(is_string($words['licence']['closed'][$reason] ?? null) && $words['licence']['closed'][$reason] !== '', $locale . ' words for a closed addon: ' . $reason);
+    }
+    check(str_contains($words['licence']['closed']['licence_suspended'], $locale === 'ru' ? 'приостановлена' : 'suspended'), $locale . ': «Закрыто: лицензия приостановлена»');
 }
 check(!str_contains(print_r($source($siteKey), true), $siteKey), 'the source never prints the key');
 

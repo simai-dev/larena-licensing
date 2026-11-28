@@ -22,12 +22,19 @@ use RuntimeException;
  * Without a kept list the paid, trial-eligible functions of the shipped catalog stand in, one addon per package.
  * `removed` (with `removed_at`): the addon's code was removed and its data is kept read-only ({@see RemovedAddons}).
  * `updates_ended`: a held addon whose «updates until» is behind (matrix 10b): it keeps working, «Продлить» renews it.
+ * `closed` (with `closed_reason` `licence_suspended`/`licence_revoked`): the licence is suspended or revoked (§5.3), so
+ * a paid addon is neither offered nor tried — «Закрыто: лицензия приостановлена» / «отозвана».
  */
 final readonly class SiteAddons
 {
     public const string HELD = 'held';
     public const string TRIAL = 'trial';
     public const string AVAILABLE = 'available';
+    /** §5.3: the licence is suspended or revoked — the addon is closed with it (`closed_reason`), not offered. */
+    public const string CLOSED = 'closed';
+
+    /** The licence reasons that close every paid addon (the reason codes of {@see SiteLicensing}). */
+    public const array CLOSING_REASONS = ['licence_suspended', 'licence_revoked'];
 
     private const string SCHEMA = 'larena.addon-list';
 
@@ -49,7 +56,7 @@ final readonly class SiteAddons
     /**
      * @return array{source: string, fetched_at: ?string, addons: list<array{offer: string, title: ?string, title_key: ?string,
      *     capabilities: list<string>, packages: list<string>, state: string, until: ?string, shop_url: ?string, installed: bool,
-     *     trial_capability: ?string, trial_days: ?int, removed: bool, removed_at: ?string, updates_ended: bool}>}
+     *     trial_capability: ?string, trial_days: ?int, removed: bool, removed_at: ?string, updates_ended: bool, closed_reason: ?string}>}
      */
     public function list(): array
     {
@@ -141,8 +148,10 @@ final readonly class SiteAddons
                 $trialEnd = $end;
             }
         }
-        $development = $this->licensing->status()->state === LicensingState::Development;
-        $state = !$allowed ? self::AVAILABLE : ($trialEnd !== null && !$development ? self::TRIAL : self::HELD);
+        $status = $this->licensing->status();
+        $development = $status->state === LicensingState::Development;
+        $closed = !$allowed && in_array($status->reasonCode, self::CLOSING_REASONS, true) ? $status->reasonCode : null;
+        $state = $closed !== null ? self::CLOSED : (!$allowed ? self::AVAILABLE : ($trialEnd !== null && !$development ? self::TRIAL : self::HELD));
         $until = $state === self::TRIAL ? $trialEnd?->format(DateTimeInterface::ATOM) : ($state === self::HELD ? $this->updatesUntil($offer['packages']) : null);
         // Matrix 10b (variant C): a held addon whose «updates until» is behind keeps working, its updates have stopped.
         $ended = $state === self::HELD && $until !== null && !$development
@@ -188,6 +197,7 @@ final readonly class SiteAddons
             'removed' => $removedAt !== null,
             'removed_at' => $removedAt,
             'updates_ended' => $ended,
+            'closed_reason' => $closed,
         ];
     }
 

@@ -21,12 +21,14 @@ final readonly class SiteLicenseStatus
     ) {
     }
 
-    /** Whether the snapshot's capabilities count (installed code keeps them when stale or after the licence ended). */
+    /**
+     * Whether the snapshot's capabilities count (installed code keeps them when stale or after the licence ended); a
+     * suspended or revoked licence closes them (§5.3).
+     */
     public function capabilitiesCount(): bool
     {
         return $this->snapshot !== null && match ($this->state) {
-            LicensingState::Active, LicensingState::Stale => true,
-            LicensingState::Expired => $this->reasonCode === 'licence_expired',
+            LicensingState::Active, LicensingState::Stale, LicensingState::Expired => true,
             default => false,
         };
     }

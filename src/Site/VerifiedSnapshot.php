@@ -86,6 +86,8 @@ final readonly class VerifiedSnapshot implements EntitlementSnapshot
             'trial' => EntitlementStatus::Trial,
             'grace' => EntitlementStatus::Grace,
             'expired' => EntitlementStatus::Expired,
+            // The older runtime contract has no «suspended»: it locks like a revoked one. The site's own state
+            // ({@see SiteLicensing::status()}) keeps them apart (§5.2).
             'revoked', 'suspended' => EntitlementStatus::Revoked,
             default => EntitlementStatus::Missing,
         };

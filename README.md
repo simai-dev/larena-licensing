@@ -29,10 +29,11 @@ site's own.
 - **Keys.** `config/larena-entitlement-keys.php` of the site plus `LARENA_LICENSING_TRUSTED_KEYS` (`id=base64,…`);
   revoked ids (`LARENA_LICENSING_REVOKED_KEY_IDS`, and the update client's) win. Not the release keys: the snapshot
   key is online, the release key offline.
-- **Rules.** The states (`active`, `stale`, `expired`, `missing`, `invalid`, `development`), licence end (variant C),
+- **Rules.** The states (`active`, `stale`, `expired`, `suspended`, `revoked`, `missing`, `invalid`, `development`), licence end (variant C),
   test addresses and the trial are shared rules: they live in Specs only, see [Shared rules](#shared-rules). Here:
   anything not allowed is denied with a reason code (`snapshot_missing`, `licensing_signature_invalid`,
-  `licensing_key_revoked`, `licence_revoked`, `capability_not_entitled`, `trial_ended`, …).
+  `licensing_key_revoked`, `licence_suspended`, `licence_revoked`, `capability_not_entitled`, `trial_ended`, …). A suspended or
+  revoked licence closes every paid addon in «Дополнения» (`closed`, `closed_reason`) and puts a danger item in the bar.
 - **Data (matrices 20, 26).** `Site\SiteDataAccess` answers on the server, before a write, what may be done with a
   function's data; nothing is ever dropped, reading and export are always allowed. A removed addon
   (`addonRemoved($package)`, written by the update client's `larena:update:remove`) is read-only (`addon_removed`) until

@@ -17,7 +17,8 @@ use Throwable;
 
 /**
  * The licence in the admin's alert bar (owner decision 2026-11-05), for people who may change the site's settings:
- * «копия для разработки», «не удалось проверить лицензию», «лицензия закончилась», a refused snapshot; and the data
+ * «копия для разработки», «не удалось проверить лицензию», «лицензия закончилась», «лицензия приостановлена» and
+ * «лицензия отозвана» (danger, never hidden), a refused snapshot; and the data
  * (matrices 20, 26): «Дополнение удалено — данные сохранены, только чтение», «Тариф понижен: через N дней сверх
  * лимита — только чтение», with «Дополнения» to install again, try or buy; and ended updates (matrix 10b): «Обновления для <name> закончились <date>»,
  * with «Продлить» to «Дополнения». Read from the kept files only; nothing is
@@ -93,7 +94,11 @@ final readonly class LicensingAdminAlertSource implements AdminAlertSource
             $href = $signal->route !== null && $this->route !== null ? ($this->route)($signal->route) : null;
             $alerts[] = new AdminAlert(
                 $signal->id,
-                $signal->level === 'info' ? AdminAlertLevel::Info : AdminAlertLevel::Warning,
+                match ($signal->level) {
+                    'info' => AdminAlertLevel::Info,
+                    'danger' => AdminAlertLevel::Danger,
+                    default => AdminAlertLevel::Warning,
+                },
                 ($this->text)($signal->textKey, $replace),
                 ($this->text)('source', []),
                 null,

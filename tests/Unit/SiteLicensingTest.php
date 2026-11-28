@@ -84,6 +84,43 @@ check($expired->allows('telephony.ai_voice'), 'ended licence still allows instal
 $revokedLicence = $fx->folder() . '/s.json';
 $fx->site($revokedLicence)->accept($fx->envelope($key, ['status' => 'revoked']), SnapshotStore::REFRESH);
 check(!$fx->site($revokedLicence)->allows('telephony.ai_voice') && $fx->site($revokedLicence)->decide('telephony.ai_voice')->reasonCode === 'licence_revoked', 'revoked licence denies');
+// §5.2: every snapshot status has its own site state; suspended and revoked differ from expired (paid closed, §5.3).
+/** @var array<string, array{0: string, 1: string, 2: bool}> $states snapshot status => site state, reason, paid open */
+$states = ['active' => ['active', 'licence_active', true], 'trial' => ['active', 'licence_trial', true], 'grace' => ['active', 'licence_grace', true],
+    'expired' => ['expired', 'licence_expired', true], 'suspended' => ['suspended', 'licence_suspended', false], 'revoked' => ['revoked', 'licence_revoked', false],
+    'missing' => ['missing', 'licence_missing', false]];
+/** @return array<string, mixed> what `larena:licensing:status` prints, read back */
+$command = static function (Larena\Licensing\Site\SiteLicensing $licensing): array {
+    $app = new class extends Illuminate\Container\Container {
+        public function runningUnitTests(): bool
+        {
+            return true;
+        }
+    };
+    $app->instance(Larena\Licensing\Site\SiteLicensing::class, $licensing);
+    $cli = new Larena\Licensing\Laravel\Console\LicensingStatusCommand();
+    $cli->setLaravel($app);
+    $out = new Symfony\Component\Console\Output\BufferedOutput();
+    $cli->run(new Symfony\Component\Console\Input\ArrayInput([]), $out);
+
+    $printed = json_decode($out->fetch(), true);
+
+    return is_array($printed) ? $printed : [];
+};
+foreach ($states as $licence => [$state, $reason, $counts]) {
+    $path = $fx->folder() . '/s.json';
+    $fx->site($path)->accept($fx->envelope($key, ['status' => $licence, 'licence_until' => '2027-11-26T00:00:00+00:00'] + ($licence === 'missing' ? ['capabilities' => []] : [])), SnapshotStore::REFRESH);
+    $s = $fx->site($path)->status();
+    check($s->state->value === $state && $s->reasonCode === $reason, "snapshot {$licence}: state {$state}, reason {$reason}, got {$s->state->value}/{$s->reasonCode}");
+    check($s->capabilitiesCount() === $counts && $fx->site($path)->allows('telephony.ai_voice') === $counts, "snapshot {$licence}: paid " . ($counts ? 'open' : 'closed'));
+    $printed = $command($fx->site($path));
+    $got = [$printed['state'] ?? null, $printed['reason_code'] ?? null, $printed['licence_status'] ?? null];
+    check($got === [$state, $reason, $licence], "larena:licensing:status for {$licence}: state={$state}, got " . json_encode($printed));
+}
+$suspendedPath = $fx->folder() . '/s.json';
+$fx->site($suspendedPath)->accept($fx->envelope($key, ['status' => 'suspended']), SnapshotStore::REFRESH);
+check($fx->site($suspendedPath)->status()->snapshot?->status()->canUnlockPaidCapabilities() === false, 'the older runtime contract locks a suspended licence');
+check($fx->site($suspendedPath)->decide('telephony.ai_voice')->reasonCode === 'licence_suspended', 'suspended licence denies with its reason');
 $noLicence = $fx->folder() . '/s.json';
 $fx->site($noLicence)->accept($fx->envelope($key, ['status' => 'missing', 'capabilities' => []]), SnapshotStore::REFRESH);
 check($fx->site($noLicence)->status()->state === LicensingState::Missing && !$fx->site($noLicence)->allows('telephony.ai_voice'), 'no licence on the server: missing, denied');
@@ -152,15 +189,26 @@ check(!(new SiteLicensingRuntime($fx->site($fx->folder() . '/s.json')))->decide(
 check(LicensingAdminSignal::for($fx->site($store)->status(), true) === null, 'active: no banner');
 check(LicensingAdminSignal::for($fx->site($fx->folder() . '/s.json', host: 'larena.test')->status(), false)?->id === 'licensing:development', 'development: info');
 check(LicensingAdminSignal::for($stale->status(), true)?->textKey === 'stale' && LicensingAdminSignal::for($stale->status(), true)->replace === ['date' => '25.11.2026'], 'stale: warning with the date');
-check(LicensingAdminSignal::for($expired->status(), true)?->id === 'licensing:expired', 'expired: warning');
+check(LicensingAdminSignal::for($expired->status(), true)?->id === 'licensing:expired' && LicensingAdminSignal::for($expired->status(), true)->level === 'warning', 'expired: warning');
+foreach (['suspended' => 'licensing:suspended', 'revoked' => 'licensing:revoked'] as $licence => $id) {
+    $path = $fx->folder() . '/s.json';
+    $fx->site($path)->accept($fx->envelope($key, ['status' => $licence]), SnapshotStore::REFRESH);
+    $signal = LicensingAdminSignal::for($fx->site($path)->status(), true);
+    check($signal?->id === $id && $signal->level === 'danger' && $signal->textKey === $licence && $signal->route === LicensingAdminSignal::LICENCE_ROUTE,
+        "{$licence}: its own danger signal {$id} with «Лицензия»");
+}
 check(LicensingAdminSignal::for($afterRevoke->status(), true)?->replace === ['reason' => 'licensing_key_revoked'], 'invalid: warning with the reason');
 check(LicensingAdminSignal::for($fx->site($fx->folder() . '/s.json')->status(), false) === null, 'no site key, no snapshot: no banner');
 check(LicensingAdminSignal::for($fx->site($fx->folder() . '/s.json')->status(), true)?->id === 'licensing:missing', 'site key but no snapshot: warning');
 foreach (['ru', 'en'] as $locale) {
     $words = require __DIR__ . '/../../resources/lang/' . $locale . '/licensing.php';
-    foreach (['source', 'development', 'stale', 'clock_set_back', 'expired', 'revoked', 'missing', 'invalid'] as $word) {
+    foreach (['source', 'development', 'stale', 'clock_set_back', 'expired', 'suspended', 'revoked', 'missing', 'invalid'] as $word) {
         check(is_string($words['alerts'][$word] ?? null) && $words['alerts'][$word] !== '', "words {$locale}: {$word}");
     }
+    foreach (['suspended', 'revoked'] as $word) {
+        check(is_string($words['alerts']['actions'][$word] ?? null) && $words['alerts']['actions'][$word] !== '', "action words {$locale}: {$word}");
+    }
+    check(str_contains($words['alerts']['suspended'], $locale === 'ru' ? 'приостановлена' : 'suspended') && $words['alerts']['suspended'] !== $words['alerts']['revoked'], "{$locale}: suspended says suspended");
 }
 
 // The refresh source: the update client's pattern — HTTPS sources, not github.com, the site key as a bearer header.

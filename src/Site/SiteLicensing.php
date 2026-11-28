@@ -254,8 +254,9 @@ final class SiteLicensing
 
         return match ($snapshot->licenceStatus) {
             'missing' => new SiteLicenseStatus(LicensingState::Missing, 'licence_missing', $snapshot, $clockSetBack),
-            'revoked' => new SiteLicenseStatus(LicensingState::Expired, 'licence_revoked', $snapshot, $clockSetBack),
-            'suspended' => new SiteLicenseStatus(LicensingState::Expired, 'licence_suspended', $snapshot, $clockSetBack),
+            // §5.2: suspended and revoked differ from expired (paid functions closed, not «installed code works»).
+            'revoked' => new SiteLicenseStatus(LicensingState::Revoked, 'licence_revoked', $snapshot, $clockSetBack),
+            'suspended' => new SiteLicenseStatus(LicensingState::Suspended, 'licence_suspended', $snapshot, $clockSetBack),
             'expired' => new SiteLicenseStatus(LicensingState::Expired, 'licence_expired', $snapshot, $clockSetBack),
             default => match (true) {
                 $now > $snapshot->freshUntil() => new SiteLicenseStatus(LicensingState::Stale, 'snapshot_not_refreshed', $snapshot, $clockSetBack),

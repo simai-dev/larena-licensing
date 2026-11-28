@@ -9,7 +9,8 @@ return [
         'stale' => 'Could not check the licence. The site runs on the last snapshot from :date.',
         'clock_set_back' => 'Could not check the licence: the server clock is behind. The site runs on the last snapshot from :date.',
         'expired' => 'The licence has ended. Installed code keeps working; paid modules update only to releases up to the end date.',
-        'revoked' => 'The licence was revoked. Paid capabilities are closed; data is kept.',
+        'revoked' => 'The licence was revoked. Paid capabilities are closed; data is kept. Contact support.',
+        'suspended' => 'The licence is suspended. Paid capabilities are closed; data is kept. Pay the invoice or contact support, then check the licence.',
         'missing' => 'The licence has not been checked yet: paid capabilities are closed.',
         'invalid' => 'The licence snapshot was not accepted (:reason). Paid capabilities are closed.',
         // Matrix 20: an addon whose code was removed; its data stays, read-only.
@@ -26,6 +27,8 @@ return [
             'downgrade_grace' => 'Plan and addons',
             'downgrade_read_only' => 'Plan and addons',
             'updates_ended' => 'Renew',
+            'suspended' => 'Check the licence',
+            'revoked' => 'Licence',
         ],
         // The limits a snapshot may name (`limits`), counted by the packages that own the data.
         'limits' => [
@@ -72,11 +75,20 @@ return [
     'licence' => [
         'states' => [
             'active' => 'The licence is valid',
+            'trial' => 'Trial period',
+            'grace' => 'Grace period',
+            'suspended' => 'The licence is suspended',
+            'revoked' => 'The licence was revoked',
             'stale' => 'The licence has not been checked for a long time',
             'expired' => 'The licence has ended',
             'missing' => 'No licence',
             'invalid' => 'The licence snapshot was not accepted',
             'development' => 'Development copy',
+        ],
+        // Why a paid addon is closed in «Addons» (SiteAddons::CLOSED, §5.3).
+        'closed' => [
+            'licence_suspended' => 'Closed: the licence is suspended',
+            'licence_revoked' => 'Closed: the licence was revoked',
         ],
         // Why a snapshot was refused (SnapshotRefused), said after «Лицензия не принята:».
         'details' => [

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Larena\Licensing\Site;
 
 /**
- * What the admin's alert bar says about the licence, without the admin package: an id, a level (`warning`, `info`),
+ * What the admin's alert bar says about the licence, without the admin package: an id, a level (`danger`, `warning`, `info`),
  * the words' key in `larena-licensing::licensing.alerts.*` and their values. Nothing when the licence is fine, and
  * nothing for a site that never asked for a licence (no site key, no snapshot). The public site never shows any of it.
  */
@@ -13,6 +13,9 @@ final readonly class LicensingAdminSignal
 {
     /** «Дополнения» in the admin: where a removed addon is installed again, tried or bought. */
     public const string ADDONS_ROUTE = 'larena.admin.addons.index';
+
+    /** «Лицензия» in the admin: where the licence is checked again («Обновить сейчас») after a suspension is lifted. */
+    public const string LICENCE_ROUTE = 'larena.admin.licence.index';
 
     /**
      * @param array<string,string> $replace
@@ -73,7 +76,8 @@ final readonly class LicensingAdminSignal
         }
         $signals = [];
         $product = $status->snapshot->updatesUntil['*'] ?? null;
-        if ($product !== null && $status->state !== LicensingState::Expired && $licensing->updatesEnded($product)) {
+        $ended = [LicensingState::Expired, LicensingState::Suspended, LicensingState::Revoked];
+        if ($product !== null && !in_array($status->state, $ended, true) && $licensing->updatesEnded($product)) {
             $signals[] = new self('licensing:updates-ended:product', 'info', 'updates_ended',
                 ['name' => 'Larena', 'name_key' => 'larena-licensing::licensing.alerts.product', 'date' => $product->format('d.m.Y')], self::ADDONS_ROUTE);
         }
@@ -114,9 +118,10 @@ final readonly class LicensingAdminSignal
             LicensingState::Stale => $status->reasonCode === 'clock_set_back'
                 ? new self('licensing:clock', 'warning', 'clock_set_back', ['date' => $date])
                 : new self('licensing:stale', 'warning', 'stale', ['date' => $date]),
-            LicensingState::Expired => $status->reasonCode === 'licence_expired'
-                ? new self('licensing:expired', 'warning', 'expired')
-                : new self('licensing:revoked', 'warning', 'revoked'),
+            LicensingState::Expired => new self('licensing:expired', 'warning', 'expired'),
+            // §5.2/§5.3: paid functions are closed — danger, never hidden; «Лицензия» to check it again.
+            LicensingState::Suspended => new self('licensing:suspended', 'danger', 'suspended', [], self::LICENCE_ROUTE),
+            LicensingState::Revoked => new self('licensing:revoked', 'danger', 'revoked', [], self::LICENCE_ROUTE),
             LicensingState::Missing => $status->reasonCode === 'snapshot_missing' && $hasSiteKey
                 ? new self('licensing:missing', 'warning', 'missing')
                 : null,

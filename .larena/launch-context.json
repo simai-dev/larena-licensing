@@ -113,7 +113,17 @@
     "src/Site/SiteDataDecision.php",
     "src/Site/SiteDataReadOnly.php",
     "src/Site/SiteUsage.php",
-    "tests/Unit/SiteDataAccessTest.php"
+    "tests/Unit/SiteDataAccessTest.php",
+    "src/Laravel/Console/LicensingDeveloperKeyCommand.php",
+    "src/Site/AnyDevelopmentAccess.php",
+    "src/Site/DeveloperAccessRefused.php",
+    "src/Site/DeveloperAccessState.php",
+    "src/Site/DeveloperAccessStatus.php",
+    "src/Site/DeveloperKeyAccess.php",
+    "src/Site/DeveloperKeyStore.php",
+    "src/Site/SiteDeveloperKey.php",
+    "src/Site/VerifiedDeveloperAccess.php",
+    "tests/Unit/DeveloperKeyAccessTest.php"
   ],
   "forbidden_files": [
     "src/Runtime/SnapshotLicensingRuntime.php",

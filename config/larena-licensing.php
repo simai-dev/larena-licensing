@@ -32,6 +32,12 @@ return [
     // LARENA_UPDATE_SITE_KEY in `.env` stands over it.
     'site_key_path' => env('LARENA_LICENSING_SITE_KEY_PATH'),
 
+    // The partner developer key (`ldk_…`, Specs §5.6) entered in the admin or with `larena:licensing:developer-key`;
+    // empty: storage/app/larena/licensing/developer-key (0600). Never set in `.env`: a config cache would hold it.
+    'developer_key_path' => env('LARENA_LICENSING_DEVELOPER_KEY_PATH'),
+    // The key's signed access from `POST <source>/developer`; empty: storage/app/larena/licensing/developer-access.json.
+    'developer_access_path' => env('LARENA_LICENSING_DEVELOPER_ACCESS_PATH'),
+
     // The addon list kept from Larena Server's `GET <source>/addons`; empty: storage/app/larena/licensing/addons.json.
     'addons_path' => env('LARENA_LICENSING_ADDONS_PATH'),
 
@@ -50,7 +56,8 @@ return [
     // The site's own address the test-address rule and the snapshot's `site_hosts` read; empty: app.url (APP_URL).
     'site_url' => env('LARENA_LICENSING_SITE_URL'),
 
-    // The daily refresh (`larena:licensing:refresh` through the site's scheduler), when the site has a site key.
+    // The daily refresh (`larena:licensing:refresh` through the site's scheduler), when the site has a site key or a
+    // developer key (its access is asked for again).
     // Sources, the site key and timeouts are the update client's (`update-client.sources`, `.site_key`, `.download`).
     'refresh' => [
         'daily_at' => env('LARENA_LICENSING_REFRESH_AT', '04:17'),

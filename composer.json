@@ -45,6 +45,7 @@
             "php tests/Unit/SiteTrialTest.php",
             "php tests/Unit/SiteLicenceSectionTest.php",
             "php tests/Unit/SiteDataAccessTest.php",
+            "php tests/Unit/DeveloperKeyAccessTest.php",
             "php tests/Unit/SpecsLinksCheckTest.php"
         ],
         "test:unit": "php tests/Unit/CapabilityContractTest.php && php tests/Unit/LicensingFailsClosedTest.php && php tests/Unit/LicensingCapabilityDecisionRuntimeTest.php && php tests/Unit/LicensingCapabilityDecisionFailsClosedTest.php",

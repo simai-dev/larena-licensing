@@ -10,10 +10,14 @@ use Illuminate\Support\ServiceProvider;
 use Larena\Licensing\Catalog\CapabilityCatalog;
 use Larena\Licensing\Catalog\SiteCapabilities;
 use Larena\Licensing\Contracts\LicensingRuntime;
+use Larena\Licensing\Laravel\Console\LicensingDeveloperKeyCommand;
 use Larena\Licensing\Laravel\Console\LicensingLoadCommand;
 use Larena\Licensing\Laravel\Console\LicensingRefreshCommand;
 use Larena\Licensing\Laravel\Console\LicensingStatusCommand;
 use Larena\Licensing\Laravel\Console\LicensingTrialCommand;
+use Larena\Licensing\Site\AnyDevelopmentAccess;
+use Larena\Licensing\Site\DeveloperKeyAccess;
+use Larena\Licensing\Site\DeveloperKeyStore;
 use Larena\Licensing\Site\DevelopmentAccess;
 use Larena\Licensing\Site\FileSnapshotStore;
 use Larena\Licensing\Site\PlanDowngrades;
@@ -21,6 +25,7 @@ use Larena\Licensing\Site\RemovedAddons;
 use Larena\Licensing\Site\SiteAddons;
 use Larena\Licensing\Site\SiteCoupon;
 use Larena\Licensing\Site\SiteDataAccess;
+use Larena\Licensing\Site\SiteDeveloperKey;
 use Larena\Licensing\Site\SiteKeyStore;
 use Larena\Licensing\Site\SiteLicence;
 use Larena\Licensing\Site\SiteLicensing;
@@ -37,7 +42,8 @@ use Larena\Licensing\Site\TrustedKeys;
  * Licensing in a Larena site (owner decisions 2026-11-25): configuration `larena-licensing`, the site's signed
  * snapshot as the default {@see LicensingRuntime} and as {@see SiteLicensing}, the shipped capability catalog and its
  * read model {@see SiteCapabilities}, the commands
- * `larena:licensing:refresh|load|status|trial`, «Попробовать бесплатно» ({@see SiteTrial}), the admin's licence section
+ * `larena:licensing:refresh|load|status|trial|developer-key`, the partner developer key ({@see DeveloperKeyAccess},
+ * {@see SiteDeveloperKey}: a development copy by key, Specs §5.6), «Попробовать бесплатно» ({@see SiteTrial}), the admin's licence section
  * ({@see SiteLicence}, {@see SiteCoupon}, {@see SiteAddons}), a daily refresh through the scheduler, and the licence in the admin's
  * alert bar where the admin has one; the data rules of matrices 20 and 26 ({@see SiteDataAccess}: a removed addon's data
  * read-only, a plan downgrade read-only above the limit after the grace period, export always) with the route
@@ -73,7 +79,17 @@ final class LicensingServiceProvider extends ServiceProvider
 
             return new FileSnapshotStore(is_string($path) && $path !== '' ? $path : $app->storagePath('app/larena/licensing/snapshot.json'));
         });
-        $this->app->singletonIf(DevelopmentAccess::class, static fn (): DevelopmentAccess => new TestAddresses());
+        // A development copy (§5.5, §5.6): a partner developer key with a verified active access, or a test address.
+        $this->app->singletonIf(DeveloperKeyStore::class, static fn (Application $app): DeveloperKeyStore
+            => new DeveloperKeyStore(self::path($app, 'developer_key_path', 'developer-key')));
+        $this->app->singletonIf(DeveloperKeyAccess::class, static fn (Application $app): DeveloperKeyAccess => new DeveloperKeyAccess(
+            $app->make(TrustedKeys::class),
+            self::product($app->make(ConfigRepository::class)),
+            $app->make(DeveloperKeyStore::class),
+            self::path($app, 'developer_access_path', 'developer-access.json'),
+        ));
+        $this->app->singletonIf(DevelopmentAccess::class, static fn (Application $app): DevelopmentAccess
+            => new AnyDevelopmentAccess($app->make(DeveloperKeyAccess::class), new TestAddresses()));
         // The capability catalog the package ships (generated from the Specs registry): its free functions are free.
         $this->app->singletonIf(CapabilityCatalog::class, static fn (): CapabilityCatalog => CapabilityCatalog::shipped());
         $this->app->singleton(SiteLicensing::class, static function (Application $app): SiteLicensing {
@@ -110,6 +126,12 @@ final class LicensingServiceProvider extends ServiceProvider
             $app->make(SiteKeyStore::class),
             static fn (?string $key): SnapshotSource => self::source($app, $key),
             self::configuredKey($app->make(ConfigRepository::class)),
+        ));
+        $this->app->bind(SiteDeveloperKey::class, static fn (Application $app): SiteDeveloperKey => new SiteDeveloperKey(
+            $app->make(DeveloperKeyAccess::class),
+            $app->make(DeveloperKeyStore::class),
+            static fn (): SnapshotSource => self::source($app, null),
+            $app->make(SiteLicensing::class),
         ));
         $this->app->bind(SiteCoupon::class, static fn (Application $app): SiteCoupon => new SiteCoupon(
             $app->make(SiteLicensing::class),
@@ -203,7 +225,8 @@ final class LicensingServiceProvider extends ServiceProvider
         }
 
         if ($this->app->runningInConsole()) {
-            $this->commands([LicensingRefreshCommand::class, LicensingLoadCommand::class, LicensingStatusCommand::class, LicensingTrialCommand::class]);
+            $this->commands([LicensingRefreshCommand::class, LicensingLoadCommand::class, LicensingStatusCommand::class,
+                LicensingDeveloperKeyCommand::class, LicensingTrialCommand::class]);
         }
 
         // A key entered in the admin serves the update client too (downloads of closed addons), unless `.env` sets one.
@@ -214,9 +237,9 @@ final class LicensingServiceProvider extends ServiceProvider
             $config->set(self::KEY_FROM_ADMIN, true);
         }
 
-        // A daily refresh while the site has a site key; without one there is nothing to ask.
+        // A daily refresh while the site has a site key or a developer key; without either there is nothing to ask.
         $at = $config->get('larena-licensing.refresh.daily_at', '04:17');
-        if ($siteKey !== null && class_exists(\Illuminate\Console\Scheduling\Schedule::class)) {
+        if (($siteKey !== null || $this->app->make(DeveloperKeyStore::class)->has()) && class_exists(\Illuminate\Console\Scheduling\Schedule::class)) {
             $this->callAfterResolving(\Illuminate\Console\Scheduling\Schedule::class, static function (\Illuminate\Console\Scheduling\Schedule $schedule) use ($at): void {
                 $schedule->command('larena:licensing:refresh')
                     ->dailyAt(is_string($at) && preg_match('/\A([01]\d|2[0-3]):[0-5]\d\z/D', $at) === 1 ? $at : '04:17')

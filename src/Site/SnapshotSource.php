@@ -132,6 +132,42 @@ final readonly class SnapshotSource
     }
 
     /**
+     * The partner developer key's signed access (Specs §5.6, Larena Server contract S5): `POST <source>/developer`, the
+     * developer key (not the site key) as `Authorization: Bearer`, no body. Returns the `{access, signature}` text of the
+     * first 2xx answer, to be verified by {@see DeveloperKeyAccess::accept()}. A refusal the server names
+     * ({@see DeveloperKeyAccess::SERVER_REFUSALS}) is a {@see DeveloperAccessRefused} at once; a network failure or an
+     * unnamed answer tries the next source; when none answers, a RuntimeException `developer_request_failed` (or
+     * `licensing_source_missing`). The key never goes into an address, a reason or an error.
+     */
+    public function developer(#[\SensitiveParameter] string $developerKey): string
+    {
+        $developerKey = trim($developerKey);
+        if (!DeveloperKeyStore::valid($developerKey)) {
+            throw new DeveloperAccessRefused('developer_key_invalid');
+        }
+        $failure = null;
+        foreach ($this->servers() as $source) {
+            try {
+                [$status, $answer] = ($this->get)($source . '/developer', ['Authorization' => 'Bearer ' . $developerKey],
+                    min(60, max(1, $this->timeoutSeconds)), max(1, $this->connectTimeoutSeconds), DeveloperKeyAccess::MAX_BYTES, '');
+            } catch (\Throwable) {
+                $failure = 'developer_request_failed';
+                continue;
+            }
+            if ($status >= 200 && $status < 300) {
+                return $answer;
+            }
+            $code = self::errorCode($answer);
+            if ($code !== null && in_array($code, DeveloperKeyAccess::SERVER_REFUSALS, true)) {
+                throw new DeveloperAccessRefused($code);
+            }
+            $failure = 'developer_request_failed';
+        }
+
+        throw new RuntimeException($failure ?? 'licensing_source_missing');
+    }
+
+    /**
      * One JSON POST to each update server in turn until one answers 2xx (its body returned) or names a refusal.
      *
      * @param array<string, string>                 $payload

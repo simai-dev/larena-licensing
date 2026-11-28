@@ -44,12 +44,30 @@ site's own.
   Write routes take the middleware `larena.licensing.write:<capability>[,<limit>[,<operation>]]` (403 or back with the
   words); services call `assertWrite()` (`Site\SiteDataReadOnly`). The alert bar says «Дополнение удалено — данные
   сохранены, только чтение» and «Тариф понижен: через N дней сверх лимита — только чтение» with «Дополнения».
+- **Developer key (Specs §5.6).** A partner developer key `ldk_…` makes the site a development copy (reason
+  `developer_key`, state `development`) beside the test addresses (`Site\AnyDevelopmentAccess` over
+  `Site\DeveloperKeyAccess` and `Site\TestAddresses`: either gives development). The site sends `POST <source>/developer`
+  with the key only as `Authorization: Bearer` and no body; the answer `{"access": "<exact bytes>", "signature":
+  "{\"key_id\",\"signature\"}"}` is a `larena.developer-access` schema_version 1 (`developer_id`, `client`, `product`,
+  `packages` vendor/name or `*`, `state`, `issued_at`, `valid_until`) signed by an entitlement key the site trusts for its
+  snapshot. Development only while it verifies, names this product, says `active` and is before `valid_until` (the
+  clock set back gains nothing); else `DeveloperAccessState` `expired`, `revoked`, `unknown` or `invalid` with the code
+  of the failed check. A server refusal about the key (`developer_key_revoked`, `_expired`, `_unknown`, `_required`)
+  drops the kept access at once; a server trouble keeps it until its end. `DeveloperKeyAccess::keyFor($package)` hands
+  the key to the update client for the closed packages the access lists. `Site\SiteDeveloperKey` is the admin card
+  «Ключ разработчика» (state, developer, packages, valid until, enter or replace, «Забыть ключ»), words in
+  `larena-licensing::licensing.licence.developer.*` and `.reasons.*`.
 - **Store.** Files in `storage/app/larena/licensing/`: `snapshot.json` (the kept snapshot), `site-key` (a key entered in
   the admin, 0600; `LARENA_UPDATE_SITE_KEY` stands over it), `addons.json` (the addon list), `removed-addons.json`
-  (removed addons, data kept) and `downgrades.json` (since when the site is above each limit); no table, no migration.
-- **Commands.** `larena:licensing:refresh` (daily through the scheduler while the site has a site key; the update
-  client's sources, site key and timeouts), `larena:licensing:load <file>` (sites without network; the file must name
-  the site's address), `larena:licensing:status`, `larena:licensing:trial <capability>`. They print codes only, never a key.
+  (removed addons, data kept), `downgrades.json` (since when the site is above each limit), `developer-key` (the
+  developer key, 0600, never in `.env` or a config cache) and `developer-access.json` (its signed access); no table, no
+  migration.
+- **Commands.** `larena:licensing:refresh` (daily through the scheduler while the site has a site key or a developer
+  key; the update client's sources, site key and timeouts; with a developer key its access too), `larena:licensing:load
+  <file>` (sites without network; the file must name the site's address), `larena:licensing:status` (with `developer`:
+  state, developer_id, packages, valid_until), `larena:licensing:trial <capability>`, `larena:licensing:developer-key
+  [<key>] [--forget]` (keeps the key, asks for its access at once; without the argument the key is asked for without
+  echo). They print codes only, never a key.
 - **Trial («Попробовать бесплатно»).** `SiteTrial::request($capability)` sends `POST <source>/trial` with the refresh's
   sources and site key and JSON `{"capability": "<id>"}`, verifies the answer exactly like a refresh and keeps it only
   when it verifies. Only for a paid function the catalog marks `trial_eligible`; others, a test address (no trial

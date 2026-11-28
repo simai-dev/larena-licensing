@@ -224,6 +224,12 @@ final class SiteLicensing
         return $snapshot;
     }
 
+    /** Reads the state again on the next question (after the developer key or its access changed). */
+    public function reread(): void
+    {
+        $this->status = null;
+    }
+
     /** Notes the current time as seen, so a clock set back later is caught. */
     public function markSeen(): void
     {

@@ -69,4 +69,6 @@ return [
         'workflow_github' => ['base' => ['title' => 'Workflows with GitHub', 'description' => 'Workflow steps that work with GitHub.']],
         'workflow_messenger' => ['base' => ['title' => 'Workflows with messengers', 'description' => 'Workflow steps that write to messengers.']],
     ],
+    // A function this site release's catalog does not list but the server names (a new addon): `:id` is its id.
+    'unlisted' => ['title' => 'Addon «:id»', 'description' => 'A function the update server named; this site release has no description of it yet.'],
 ];

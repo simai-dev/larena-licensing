@@ -18,6 +18,10 @@ use Larena\Licensing\Site\SiteLicensing;
  * `trial_until` is the end of a trial («Попробовать бесплатно») that allows a paid function now, else null: the
  * snapshot's `trials` end for that function, else (licence status `trial`) its `fresh_until`. `trial_days` is how long
  * a trial of the function lasts, from the Specs registry (null when it has no trial).
+ *
+ * Given {@see KnownCapabilities}, the functions the server names that the shipped catalog does not list yet are here too
+ * (`server_named`): `title` is the server's own title when it gave one (else null), and `title_key` / `description_key`
+ * are the neutral words that take `replace` (`:id`, the function's id).
  */
 final readonly class SiteCapabilities
 {
@@ -25,25 +29,26 @@ final readonly class SiteCapabilities
     public const string DEVELOPMENT = 'development';
     public const string NEEDS_LICENCE = 'needs_licence';
 
-    public function __construct(private CapabilityCatalog $catalog, private SiteLicensing $licensing)
+    public function __construct(private CapabilityCatalog|KnownCapabilities $catalog, private SiteLicensing $licensing)
     {
     }
 
+    /** The catalog as the site knows it now: shipped, plus what the server names when given {@see KnownCapabilities}. */
     public function catalog(): CapabilityCatalog
     {
-        return $this->catalog;
+        return $this->catalog instanceof KnownCapabilities ? $this->catalog->catalog() : $this->catalog;
     }
 
-    /** @return list<array{id:string, title_key:string, description_key:string, package:string, kind:string, tier:string, free:bool, trial_eligible:bool, trial_days:?int, area:string, always_on:bool, requires:list<string>, decision:string, reason_code:string, trial_until:?string}> */
+    /** @return list<array{id:string, title_key:string, description_key:string, title:?string, replace:array<string,string>, server_named:bool, package:string, kind:string, tier:string, free:bool, trial_eligible:bool, trial_days:?int, area:string, always_on:bool, requires:list<string>, decision:string, reason_code:string, trial_until:?string}> */
     public function all(): array
     {
-        return array_map($this->entry(...), $this->catalog->all());
+        return array_map($this->entry(...), $this->catalog()->all());
     }
 
-    /** @return array{id:string, title_key:string, description_key:string, package:string, kind:string, tier:string, free:bool, trial_eligible:bool, trial_days:?int, area:string, always_on:bool, requires:list<string>, decision:string, reason_code:string, trial_until:?string}|null */
+    /** @return array{id:string, title_key:string, description_key:string, title:?string, replace:array<string,string>, server_named:bool, package:string, kind:string, tier:string, free:bool, trial_eligible:bool, trial_days:?int, area:string, always_on:bool, requires:list<string>, decision:string, reason_code:string, trial_until:?string}|null */
     public function get(string $id): ?array
     {
-        $capability = $this->catalog->get($id);
+        $capability = $this->catalog()->get($id);
 
         return $capability === null ? null : $this->entry($capability);
     }
@@ -56,7 +61,7 @@ final readonly class SiteCapabilities
         return $entry !== null && $entry['decision'] !== self::NEEDS_LICENCE;
     }
 
-    /** @return array{id:string, title_key:string, description_key:string, package:string, kind:string, tier:string, free:bool, trial_eligible:bool, trial_days:?int, area:string, always_on:bool, requires:list<string>, decision:string, reason_code:string, trial_until:?string} */
+    /** @return array{id:string, title_key:string, description_key:string, title:?string, replace:array<string,string>, server_named:bool, package:string, kind:string, tier:string, free:bool, trial_eligible:bool, trial_days:?int, area:string, always_on:bool, requires:list<string>, decision:string, reason_code:string, trial_until:?string} */
     private function entry(CatalogCapability $capability): array
     {
         $free = $this->licensing->isFree($capability->id);
@@ -77,6 +82,9 @@ final readonly class SiteCapabilities
             'id' => $capability->id,
             'title_key' => $capability->titleKey,
             'description_key' => $capability->descriptionKey,
+            'title' => $capability->title,
+            'replace' => $capability->replace(),
+            'server_named' => $capability->fromServer,
             'package' => $capability->package,
             'kind' => $capability->kind,
             'tier' => $capability->tier,

@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use Larena\Licensing\Catalog\CapabilityCatalog;
+use Larena\Licensing\Catalog\CatalogCapability;
+use Larena\Licensing\Catalog\KnownCapabilities;
+use Larena\Licensing\Site\SiteAddons;
 use Larena\Licensing\Catalog\SiteCapabilities;
 use Larena\Licensing\Site\SiteTrial;
 use Larena\Licensing\Site\SnapshotSource;
@@ -163,7 +166,7 @@ $store = $fx->folder() . '/snapshot.json';
 check($trial->request('larena.capability.content.base')->reasonCode === 'capability_free', 'a free function needs no trial');
 check($trial->request('larena.capability.telephony.enterprise_operations')->reasonCode === 'trial_not_eligible', 'a function without a trial is refused here');
 check($trial->request('larena.capability.update_registration.base')->reasonCode === 'trial_not_eligible', 'an enterprise function too');
-check($trial->request('larena.capability.no_such.base')->reasonCode === 'capability_unknown', 'an unknown function is refused here');
+check($trial->request('not a capability')->reasonCode === 'capability_unknown', 'a text that cannot be a capability id is refused here');
 [$development] = $trialFor($store, 'larena.test');
 $answer = $development->request($chat);
 check($answer->status === TrialResult::NOT_NEEDED && $answer->reasonCode === 'development_address' && !$answer->requested, 'a test address needs no trial');
@@ -217,6 +220,80 @@ foreach ([
     $server->answer = [200, $answer];
     $result = $trial->request($chat);
     check($result->reasonCode === 'trial_answer_refused' && $result->detail === $code && !is_file($store), $case . ' is refused: ' . json_encode($result->toArray()));
+}
+
+// 6. An addon newer than the site's release (audit msg-8fb6ef63: 1.7.11 refused larena.capability.backup.remote as
+//    capability_unknown by itself). The shipped catalog stays the base; what the server names is known to the site; a
+//    trial of a function the shipped catalog does not list is asked of the server, and its answer decides.
+$remote = 'larena.capability.backup.remote';
+$shippedDocument = json_decode((string) file_get_contents(CapabilityCatalog::SHIPPED), true, 32, JSON_THROW_ON_ERROR);
+$shippedDocument['capabilities'] = array_values(array_filter($shippedDocument['capabilities'], static fn (array $entry): bool => $entry['id'] !== $remote));
+$older = CapabilityCatalog::fromArray($shippedDocument);
+check($older->get($remote) === null && $older->freeIds() === $catalog->freeIds(), 'the older catalog does not know the addon');
+$olderTrial = static function (string $store, ?string $addons = null) use ($fx, $older, $server, $sources, $siteKey): array {
+    $site = $fx->site($store, free: $older->freeIds());
+    $source = new SnapshotSource($sources, $siteKey, $server->transport());
+    $known = new KnownCapabilities($older, $site, $addons);
+
+    return [new SiteTrial($site, $known, static fn (): SnapshotSource => $source), $site, $known];
+};
+// Granted: one request names the addon, the signed snapshot is kept, the addon is known, allowed, on the screen.
+$store = $fx->folder() . '/snapshot.json';
+[$trial, $site, $known] = $olderTrial($store);
+check($known->get($remote) === null && (new SiteCapabilities($known, $site))->get($remote) === null, 'before: the site does not know the addon');
+$server->reset();
+$server->answer = [200, $trialEnvelope(['capabilities' => [$remote], 'trials' => [$remote => $exactEnd]])];
+$result = $trial->request($remote);
+check($result->started() && $result->requested && $result->endsAt?->format(DATE_ATOM) === $exactEnd, 'unknown to the shipped catalog: the server was asked and gave the trial: ' . json_encode($result->toArray()));
+check(count($server->requests()) === 1 && $server->requests()[0]['body'] === '{"capability":"' . $remote . '"}', 'the request names the addon');
+$entry = $known->get($remote);
+check($entry !== null && $entry->fromServer && !$entry->isFree() && $entry->tier === CatalogCapability::TIER_PAID, 'the granted snapshot makes the addon known, paid');
+$row = (new SiteCapabilities($known, $site))->get($remote);
+check($row !== null && $row['decision'] === SiteCapabilities::ALLOWED && $row['server_named'] && $row['trial_until'] === $exactEnd, 'the screen shows it allowed with the trial end');
+check($row['title'] === null && $row['title_key'] === CatalogCapability::UNLISTED_TITLE && $row['description_key'] === CatalogCapability::UNLISTED_DESCRIPTION && $row['replace'] === ['id' => $remote], 'no server title: the neutral words naming the id');
+check((new SiteCapabilities($known, $site))->get('larena.capability.chat.base')['server_named'] === false, 'a shipped function stays as shipped');
+// The same with only the shipped catalog given (an older binding): the server is still asked.
+$store = $fx->folder() . '/snapshot.json';
+$server->reset();
+$plain = new SiteTrial($fx->site($store, free: $older->freeIds()), $older, static fn (): SnapshotSource => new SnapshotSource($sources, $siteKey, $server->transport()));
+check($plain->request($remote)->started() && count($server->requests()) === 1, 'a plain catalog asks the server too');
+// The server's refusals come back with the site's own codes; nothing is kept, the addon stays unknown.
+foreach (['capability_unknown' => 404, 'trial_not_eligible' => 422, 'trial_used' => 409] as $code => $status) {
+    $store = $fx->folder() . '/snapshot.json';
+    [$trial, $site, $known] = $olderTrial($store);
+    $server->reset();
+    $server->answer = [$status, '{"error":"' . $code . '"}'];
+    $result = $trial->request($remote);
+    check($result->status === TrialResult::REFUSED && $result->reasonCode === $code && $result->requested && count($server->requests()) === 1, 'server refusal ' . $code . ' is mapped');
+    check(!is_file($store) && $known->get($remote) === null && !$site->allows($remote), $code . ': nothing kept, still unknown and denied');
+}
+// A forged answer is refused and makes nothing known.
+$store = $fx->folder() . '/snapshot.json';
+[$trial, $site, $known] = $olderTrial($store);
+$server->answer = [200, $forger->envelope('larena-entitlement-forger', ['status' => 'trial', 'capabilities' => [$remote], 'issued_at' => '2026-11-25T11:30:00+00:00'])];
+$result = $trial->request($remote);
+check($result->reasonCode === 'trial_answer_refused' && $result->detail === 'licensing_key_unknown' && !is_file($store), 'a forged answer for the addon is refused');
+check($known->get($remote) === null && !$site->allows($remote), 'a forged answer makes nothing known or allowed');
+// The kept addon list (not signed) names it: known with the server's title, offered for a trial, still paid.
+$store = $fx->folder() . '/snapshot.json';
+$addons = $fx->folder() . '/addons.json';
+file_put_contents($addons, json_encode(['schema' => 'larena.licensing-kept-addons', 'fetched_at' => '2026-11-25T11:00:00+00:00', 'addons' => [
+    ['offer' => 'backup-remote', 'title' => 'Резервные копии в S3', 'capabilities' => [$remote], 'packages' => ['larena/backup-remote'], 'until' => null, 'shop_url' => null],
+]], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+[, $site, $known] = $olderTrial($store, $addons);
+$row = (new SiteCapabilities($known, $site))->get($remote);
+check($row !== null && $row['title'] === 'Резервные копии в S3' && $row['package'] === 'larena/backup-remote' && $row['server_named'], 'the addon list gives the title and package');
+check($row['decision'] === SiteCapabilities::NEEDS_LICENCE && !$row['free'] && !$site->allows($remote), 'paid stays paid without the signed snapshot');
+$list = (new SiteAddons($site, $known, static fn (): SnapshotSource => new SnapshotSource($sources, $siteKey, $server->transport()), $addons, static fn (string $package): bool => false))->list();
+check($list['addons'][0]['state'] === SiteAddons::AVAILABLE && $list['addons'][0]['trial_capability'] === $remote, 'the addon is offered with «Попробовать»');
+// A text that is not a capability id is not sent anywhere; ids the snapshot names outside the catalog prefix are not added.
+$server->reset();
+[$trial] = $olderTrial($fx->folder() . '/snapshot.json');
+check($trial->request('larena.capability.Bad id')->reasonCode === 'capability_unknown' && $server->requests() === [], 'a malformed id is refused here, nothing asked');
+check(count($older->withServerKnown(null, [['capabilities' => ['update.install', 'larena.capability.x.y'], 'packages' => []]])->all()) === count($older->all()) + 1, 'only larena.capability.* ids are added');
+foreach (['en', 'ru'] as $locale) {
+    $lines = require $root . '/resources/lang/' . $locale . '/capabilities.php';
+    check(str_contains($lines['unlisted']['title'] ?? '', ':id') && is_string($lines['unlisted']['description'] ?? null), $locale . ' neutral words for an unlisted function');
 }
 
 // 5. Words for every reason in ru and en; the command and the provider.

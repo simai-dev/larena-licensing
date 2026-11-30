@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Larena\Licensing\Catalog;
 
 use JsonException;
+use Larena\Licensing\Site\SnapshotVerifier;
+use Larena\Licensing\Site\VerifiedSnapshot;
 
 /**
  * The capability catalog shipped with the package (`resources/catalog/capabilities.json`), generated from the Specs
@@ -63,6 +65,57 @@ final readonly class CapabilityCatalog
         $areas = is_array($document['areas'] ?? null) ? array_values(array_filter($document['areas'], 'is_string')) : [];
 
         return new self($capabilities, $areas);
+    }
+
+    /**
+     * This catalog as the base, plus every function the server names that it does not list: the ones the signed snapshot
+     * carries (`capabilities`, `trials`) and the ones the server's addon list offers (`GET <source>/addons`, kept by
+     * {@see \Larena\Licensing\Site\SiteAddons}). So an addon newer than the site's release is known without a new release:
+     * shown, tried and bought. What is shipped stays as shipped; an added function is paid ({@see CatalogCapability::fromServer()}),
+     * so nothing becomes free this way, and what the site may run is still only the signed snapshot.
+     *
+     * @param list<array<string, mixed>> $offers the kept addon list (not signed: `title`, `capabilities`, `packages` read with care)
+     */
+    public function withServerKnown(?VerifiedSnapshot $snapshot, array $offers = []): self
+    {
+        /** @var array<string, array{package: string, title: ?string}> $named */
+        $named = [];
+        foreach ($snapshot === null ? [] : [...$snapshot->capabilities, ...array_keys($snapshot->trials)] as $id) {
+            $named[$id] ??= ['package' => '', 'title' => null];
+        }
+        foreach ($offers as $offer) {
+            $capabilities = is_array($offer['capabilities'] ?? null) ? $offer['capabilities'] : [];
+            $packages = is_array($offer['packages'] ?? null) ? array_values(array_filter($offer['packages'], 'is_string')) : [];
+            $title = is_string($offer['title'] ?? null) && trim($offer['title']) !== '' ? mb_substr(trim($offer['title']), 0, 120) : null;
+            foreach ($capabilities as $id) {
+                if (!is_string($id)) {
+                    continue;
+                }
+                $named[$id] ??= ['package' => '', 'title' => null];
+                // An offer of one function names that function; an offer of several names the set, not each.
+                $named[$id]['title'] ??= count($capabilities) === 1 ? $title : null;
+                $named[$id]['package'] = $named[$id]['package'] !== '' ? $named[$id]['package'] : ($packages[0] ?? '');
+            }
+        }
+        $capabilities = $this->capabilities;
+        foreach ($named as $id => $known) {
+            $id = (string) $id;
+            if (!isset($capabilities[$id]) && self::isId($id)) {
+                $capabilities[$id] = CatalogCapability::fromServer($id, $known['package'], $known['title']);
+            }
+        }
+        if (count($capabilities) === count($this->capabilities)) {
+            return $this;
+        }
+        ksort($capabilities, SORT_STRING);
+
+        return new self($capabilities, $this->areas);
+    }
+
+    /** Whether a text can be a capability id of the catalog: `larena.capability.<…>` in the registry's form. */
+    public static function isId(string $id): bool
+    {
+        return str_starts_with($id, self::ID_PREFIX) && strlen($id) <= 200 && preg_match(SnapshotVerifier::CAPABILITY, $id) === 1;
     }
 
     public function get(string $id): ?CatalogCapability

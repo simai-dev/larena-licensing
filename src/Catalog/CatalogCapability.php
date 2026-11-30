@@ -8,10 +8,22 @@ namespace Larena\Licensing\Catalog;
  * One function of the shipped capability catalog ({@see CapabilityCatalog}): its registry id, the package that
  * declares it, its tier, trial and trial length in days from the Specs registry, and how a screen shows it (area, plain words, what it
  * needs, whether it is the system itself and always on).
+ *
+ * A function the shipped catalog does not know yet but the server names (an addon newer than the site's release,
+ * {@see CapabilityCatalog::withServerKnown()}) is `fromServer`: paid, its trial decided by the server, its words the
+ * server's `title` when it gave one, else the neutral {@see UNLISTED_TITLE} / {@see UNLISTED_DESCRIPTION} naming the id
+ * (`:id`, {@see replace()}).
  */
 final readonly class CatalogCapability
 {
     public const string TIER_FREE = 'free';
+
+    public const string TIER_PAID = 'paid';
+
+    /** The neutral words of a function the shipped catalog does not list (`:id` is its id), in ru and en. */
+    public const string UNLISTED_TITLE = 'larena-licensing::capabilities.unlisted.title';
+
+    public const string UNLISTED_DESCRIPTION = 'larena-licensing::capabilities.unlisted.description';
 
     /** @param list<string> $requires */
     public function __construct(
@@ -26,7 +38,31 @@ final readonly class CatalogCapability
         public string $titleKey,
         public string $descriptionKey,
         public ?int $trialDays = null,
+        /** The server's own title for a function the shipped catalog does not list; null otherwise. */
+        public ?string $title = null,
+        /** True for a function only the server names, not the shipped catalog. */
+        public bool $fromServer = false,
     ) {
+    }
+
+    /**
+     * A function the shipped catalog does not list, as the server names it: paid (never free without the signed
+     * snapshot), the trial for the server to decide, the neutral words unless the server gave a title.
+     */
+    public static function fromServer(string $id, string $package = '', ?string $title = null): self
+    {
+        return new self($id, $package, 'server_named', self::TIER_PAID, true, '', false, [], self::UNLISTED_TITLE,
+            self::UNLISTED_DESCRIPTION, null, $title, true);
+    }
+
+    /**
+     * What goes into the words of `title_key` / `description_key`: the id for the neutral words, else nothing.
+     *
+     * @return array<string, string>
+     */
+    public function replace(): array
+    {
+        return $this->fromServer ? ['id' => $this->id] : [];
     }
 
     /** Free by default: the catalog says so, no snapshot needed (owner decision 2026-11-25). */

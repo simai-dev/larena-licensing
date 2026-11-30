@@ -6,6 +6,7 @@ namespace Larena\Licensing\Site;
 
 use Closure;
 use Larena\Licensing\Catalog\CapabilityCatalog;
+use Larena\Licensing\Catalog\KnownCapabilities;
 use RuntimeException;
 
 /**
@@ -16,9 +17,14 @@ use RuntimeException;
  *
  * Asked only when it makes sense, otherwise answered here without a request:
  * - a test address needs no trial (`not_needed`, `development_address`);
- * - a function the catalog does not know (`capability_unknown`), a free one (`capability_free`), one the catalog does
- *   not mark `trial_eligible` (`trial_not_eligible`), one the licence already allows (`capability_licensed`);
+ * - a text that cannot be a capability id (`capability_unknown`), a free one (`capability_free`), one the shipped
+ *   catalog does not mark `trial_eligible` (`trial_not_eligible`), one the licence already allows (`capability_licensed`);
  * - no site key (`site_key_required`).
+ *
+ * A function the shipped catalog does not list (an addon newer than the site's release) is not refused here: the
+ * server is asked, and its answer decides — a granted snapshot makes the function known to the site
+ * ({@see KnownCapabilities}), a refusal comes back with its code (`capability_unknown` when the server does not know it
+ * either).
  *
  * The server's refusals ({@see SERVER_REFUSALS}) come back with their own code; a network failure is
  * `trial_request_failed`, no update server among the sources `licensing_source_missing`, an answer that does not
@@ -42,7 +48,7 @@ final readonly class SiteTrial
     /** @param Closure(): SnapshotSource $source the update sources with the site key, made when asked */
     public function __construct(
         private SiteLicensing $licensing,
-        private CapabilityCatalog $catalog,
+        private CapabilityCatalog|KnownCapabilities $catalog,
         private Closure $source,
     ) {
     }
@@ -52,16 +58,17 @@ final readonly class SiteTrial
         $refuse = static fn (string $reason, bool $requested = false, string $detail = ''): TrialResult
             => new TrialResult(TrialResult::REFUSED, $capability, $reason, $requested, null, $detail);
         $entry = $this->catalog->get($capability);
-        if ($entry === null) {
+        // Not in the shipped catalog: the server decides (when the text can be a capability id at all).
+        if ($entry === null && !CapabilityCatalog::isId($capability)) {
             return $refuse('capability_unknown');
         }
         if ($this->licensing->status()->state === LicensingState::Development) {
             return new TrialResult(TrialResult::NOT_NEEDED, $capability, TestAddresses::REASON);
         }
-        if ($entry->isFree() || $this->licensing->isFree($capability)) {
+        if (($entry !== null && $entry->isFree()) || $this->licensing->isFree($capability)) {
             return $refuse('capability_free');
         }
-        if (!$entry->trialEligible) {
+        if ($entry !== null && !$entry->fromServer && !$entry->trialEligible) {
             return $refuse('trial_not_eligible');
         }
         if ($this->licensing->allows($capability)) {

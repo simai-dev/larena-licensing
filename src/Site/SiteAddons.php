@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use DateTimeInterface;
 use Larena\Licensing\Catalog\CapabilityCatalog;
+use Larena\Licensing\Catalog\KnownCapabilities;
 use RuntimeException;
 
 /**
@@ -44,7 +45,7 @@ final readonly class SiteAddons
      */
     public function __construct(
         private SiteLicensing $licensing,
-        private CapabilityCatalog $catalog,
+        private CapabilityCatalog|KnownCapabilities $catalog,
         private Closure $source,
         private string $path,
         private Closure $installed,
@@ -161,7 +162,7 @@ final readonly class SiteAddons
         $days = null;
         if ($state === self::AVAILABLE) {
             foreach ($capabilities as $id) {
-                $entry = $this->catalog->get($id);
+                $entry = $this->catalog()->get($id);
                 if ($entry !== null && $entry->trialEligible && !$entry->isFree()) {
                     $trial = $id;
                     $days = $entry->trialDays;
@@ -236,8 +237,9 @@ final readonly class SiteAddons
     private function fromCatalog(): array
     {
         $offers = [];
-        foreach ($this->catalog->all() as $capability) {
-            if ($capability->isFree() || $capability->tier !== 'paid' || !$capability->trialEligible) {
+        foreach ($this->catalog()->all() as $capability) {
+            // Only the shipped functions stand in: a server-named one comes with the server's own list.
+            if ($capability->fromServer || $capability->isFree() || $capability->tier !== 'paid' || !$capability->trialEligible) {
                 continue;
             }
             $offer = str_replace('/', '-', $capability->package);
@@ -250,13 +252,30 @@ final readonly class SiteAddons
         return array_values($offers);
     }
 
+    /** The shipped catalog, with the functions the server names when the site knows them ({@see KnownCapabilities}). */
+    private function catalog(): CapabilityCatalog
+    {
+        return $this->catalog instanceof KnownCapabilities ? $this->catalog->catalog() : $this->catalog;
+    }
+
     /** @return array{fetched_at: string, addons: list<array<string, mixed>>}|null */
     private function kept(): ?array
     {
-        if (is_link($this->path) || !is_file($this->path)) {
+        return self::keptAt($this->path);
+    }
+
+    /**
+     * The addon list last kept at `$path` (what {@see refresh()} wrote), or null; read by the catalog of functions the
+     * server names ({@see \Larena\Licensing\Catalog\KnownCapabilities}). Not signed: display data only.
+     *
+     * @return array{fetched_at: string, addons: list<array<string, mixed>>}|null
+     */
+    public static function keptAt(string $path): ?array
+    {
+        if (is_link($path) || !is_file($path)) {
             return null;
         }
-        $data = json_decode((string) @file_get_contents($this->path, false, null, 0, SnapshotVerifier::MAX_BYTES * 2), true, 8);
+        $data = json_decode((string) @file_get_contents($path, false, null, 0, SnapshotVerifier::MAX_BYTES * 2), true, 8);
         if (!is_array($data) || ($data['schema'] ?? null) !== 'larena.licensing-kept-addons' || !is_array($data['addons'] ?? null) || !is_string($data['fetched_at'] ?? null)) {
             return null;
         }

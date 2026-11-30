@@ -8,6 +8,7 @@ use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use Larena\Licensing\Catalog\CapabilityCatalog;
+use Larena\Licensing\Catalog\KnownCapabilities;
 use Larena\Licensing\Catalog\SiteCapabilities;
 use Larena\Licensing\Contracts\LicensingRuntime;
 use Larena\Licensing\Laravel\Console\LicensingDeveloperKeyCommand;
@@ -107,9 +108,16 @@ final class LicensingServiceProvider extends ServiceProvider
                 ])),
             );
         });
-        // Every function of the catalog with the site's decision for it, for screens («Возможности сайта»).
+        // The functions the site knows now: the shipped catalog plus what the server names (an addon newer than the
+        // site's release: its signed snapshot and its addon list), so a new addon needs no new site release.
+        $this->app->singletonIf(KnownCapabilities::class, static fn (Application $app): KnownCapabilities => new KnownCapabilities(
+            $app->make(CapabilityCatalog::class),
+            $app->make(SiteLicensing::class),
+            self::addonsPath($app),
+        ));
+        // Every function the site knows with the site's decision for it, for screens («Возможности сайта»).
         $this->app->singleton(SiteCapabilities::class, static fn (Application $app): SiteCapabilities
-            => new SiteCapabilities($app->make(CapabilityCatalog::class), $app->make(SiteLicensing::class)));
+            => new SiteCapabilities($app->make(KnownCapabilities::class), $app->make(SiteLicensing::class)));
         // The default answer of every LicensingRuntime caller: the site's signed snapshot. A site may bind its own.
         $this->app->singletonIf(LicensingRuntime::class, static fn (Application $app): LicensingRuntime => new SiteLicensingRuntime($app->make(SiteLicensing::class)));
         // The site key the admin enters, kept outside the web root; the configuration's key stands over it.
@@ -158,15 +166,13 @@ final class LicensingServiceProvider extends ServiceProvider
         });
 
         $this->app->bind(SiteAddons::class, static function (Application $app): SiteAddons {
-            $config = $app->make(ConfigRepository::class);
-            $path = $config->get('larena-licensing.addons_path');
-            $shop = $config->get('larena-licensing.shop_url');
+            $shop = $app->make(ConfigRepository::class)->get('larena-licensing.shop_url');
 
             return new SiteAddons(
                 $app->make(SiteLicensing::class),
-                $app->make(CapabilityCatalog::class),
+                $app->make(KnownCapabilities::class),
                 static fn (): SnapshotSource => $app->make(SnapshotSource::class),
-                is_string($path) && $path !== '' ? $path : $app->storagePath('app/larena/licensing/addons.json'),
+                self::addonsPath($app),
                 self::installed(...),
                 is_string($shop) && str_starts_with(strtolower(trim($shop)), 'https://') ? trim($shop) : null,
                 $app->make(RemovedAddons::class),
@@ -176,7 +182,7 @@ final class LicensingServiceProvider extends ServiceProvider
         // «Попробовать бесплатно»: the same sources, settings and site key as the refresh; the admin calls it too.
         $this->app->bind(SiteTrial::class, static fn (Application $app): SiteTrial => new SiteTrial(
             $app->make(SiteLicensing::class),
-            $app->make(CapabilityCatalog::class),
+            $app->make(KnownCapabilities::class),
             static fn (): SnapshotSource => $app->make(SnapshotSource::class),
         ));
 
@@ -255,6 +261,12 @@ final class LicensingServiceProvider extends ServiceProvider
     }
 
     /** A kept file of the configuration, else `storage/app/larena/licensing/<file>`. */
+    /** Where the addon list from the server is kept (`larena-licensing.addons_path`). */
+    private static function addonsPath(Application $app): string
+    {
+        return self::path($app, 'addons_path', 'addons.json');
+    }
+
     private static function path(Application $app, string $key, string $file): string
     {
         $path = $app->make(ConfigRepository::class)->get('larena-licensing.' . $key);

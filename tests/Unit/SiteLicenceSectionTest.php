@@ -192,6 +192,44 @@ check(!$result->done && $result->reasonCode === 'coupon_answer_refused' && $resu
 $server->answers = ['/coupon' => [500, 'oops']];
 check($coupon->redeem('LARENA-2026-MNOP')->reasonCode === 'coupon_request_failed', 'an unnamed answer is a failed request');
 
+// --- A coupon in two steps (owner 2026-11-30, N2): the check spends nothing and hands a confirmation for 10 minutes.
+$now = new DateTimeImmutable('2026-11-30T12:00:00+00:00');
+$checkAnswer = ['schema' => 'larena.coupon-check', 'mode' => 'granted', 'offer' => 'docara-addon', 'title' => 'Docara',
+    'ends_at' => '2027-11-30T00:00:00+00:00', 'confirmation' => 'cc_0123456789abcdef0123', 'expires_at' => '2026-11-30T12:10:00+00:00'];
+$server->reset();
+$server->answers = ['/coupon/check' => [200, json_encode($checkAnswer, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)]];
+$snapshotBefore = (string) @file_get_contents($fx->folder() . '/snapshot.json');
+$preview = $coupon->check(' larena 2026 qrst ', $now);
+check($preview->done && $preview->reasonCode === 'coupon_checked' && $preview->confirmed() && $preview->mode === 'granted' && $preview->offer === 'docara-addon'
+    && $preview->title === 'Docara' && $preview->endsAt?->format('Y-m-d') === '2027-11-30' && $preview->expiresAt?->format('H:i') === '12:10', 'the check says what the coupon gives');
+check(count($server->log()) === 1 && $server->log()[0]['url'] === 'https://updates.example.com/r/larena/stable/coupon/check'
+    && json_decode((string) $server->log()[0]['body'], true) === ['code' => 'larena 2026 qrst'], 'POST <source>/coupon/check {"code"}');
+check((string) @file_get_contents($fx->folder() . '/snapshot.json') === $snapshotBefore, 'the check keeps nothing');
+check(!str_contains(json_encode($preview->toArray(), JSON_THROW_ON_ERROR), 'cc_0123') && !str_contains(json_encode($preview->toArray(), JSON_THROW_ON_ERROR), 'qrst'), 'neither token nor coupon in the result');
+foreach (['mode' => 'swap', 'offer' => 'Bad Offer', 'confirmation' => 'short', 'expires_at' => '2026-11-30T11:59:00+00:00', 'ends_at' => 'tomorrow', 'schema' => 'other'] as $field => $bad) {
+    $server->answers = ['/coupon/check' => [200, json_encode([$field => $bad] + $checkAnswer, JSON_THROW_ON_ERROR)]];
+    check($coupon->check('LARENA-2026-QRST', $now)->reasonCode === 'coupon_check_invalid', 'a check answer out of shape: ' . $field);
+}
+$server->answers = ['/coupon/check' => [200, json_encode(['expires_at' => '2026-11-30T13:00:00+00:00'] + $checkAnswer, JSON_THROW_ON_ERROR)]];
+check($coupon->check('LARENA-2026-QRST', $now)->reasonCode === 'coupon_check_invalid', 'a confirmation longer than 10 minutes is refused');
+foreach (SiteCoupon::CHECK_REFUSALS as $refusal) {
+    $server->answers = ['/coupon/check' => [409, json_encode(['error' => $refusal], JSON_THROW_ON_ERROR)]];
+    $refused = $coupon->check('LARENA-2026-QRST', $now);
+    check(!$refused->done && $refused->reasonCode === $refusal && $refused->requested, 'a check refusal comes back: ' . $refusal);
+}
+$server->answers = [];
+$unsupported = $coupon->check('LARENA-2026-QRST', $now);
+check($unsupported->done && $unsupported->reasonCode === 'coupon_check_unsupported' && !$unsupported->confirmed(), 'a server without the check: spent at once, said so');
+$server->answers = ['/coupon/check' => [500, 'oops']];
+check($coupon->check('LARENA-2026-QRST', $now)->reasonCode === 'coupon_request_failed', 'a failed check spends nothing');
+check($coupon->redeem('LARENA-2026-QRST', 'bad token!')->reasonCode === 'coupon_confirmation_invalid', 'a token out of shape asks nothing');
+$server->reset();
+$changed = json_decode($fx->envelope($key, ['capabilities' => [$docara], 'issued_at' => '2026-11-25T11:30:00+00:00']), true, 8, JSON_THROW_ON_ERROR);
+$changed['coupon'] = ['mode' => 'changed', 'offer' => 'docara-addon', 'ends_at' => '2027-11-30T00:00:00+00:00'];
+$server->answers = ['/coupon' => [200, json_encode($changed, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)]];
+check($coupon->redeem('LARENA-2026-QRST', 'cc_0123456789abcdef0123')->reasonCode === 'coupon_changed_offer', 'step 2: an offer change says so');
+check(json_decode((string) $server->log()[0]['body'], true) === ['code' => 'LARENA-2026-QRST', 'confirmation' => 'cc_0123456789abcdef0123'], 'step 2 sends the confirmation');
+
 // --- The addon list: from the catalog without a kept list, from the server once fetched; states decided by the snapshot.
 $addonsSite = $fx->site($fx->folder() . '/snapshot.json');
 $addonsPath = $fx->folder() . '/addons.json';

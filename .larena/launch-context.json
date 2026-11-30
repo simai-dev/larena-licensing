@@ -124,7 +124,8 @@
     "src/Site/SiteDeveloperKey.php",
     "src/Site/VerifiedDeveloperAccess.php",
     "tests/Unit/DeveloperKeyAccessTest.php",
-    "src/Catalog/KnownCapabilities.php"
+    "src/Catalog/KnownCapabilities.php",
+    "src/Site/CouponPreview.php"
   ],
   "forbidden_files": [
     "src/Runtime/SnapshotLicensingRuntime.php",

@@ -97,10 +97,27 @@ final readonly class SnapshotSource
      * tries the next source; when none answers, a RuntimeException `coupon_request_failed` (or `licensing_source_missing`,
      * `licensing_site_key_missing`).
      */
-    public function redeem(#[\SensitiveParameter] string $coupon): string
+    public function redeem(#[\SensitiveParameter] string $coupon, #[\SensitiveParameter] ?string $confirmation = null): string
     {
-        return $this->post('/coupon', ['code' => $coupon], SiteCoupon::SERVER_REFUSALS,
+        // Step 2 of two (owner 2026-11-30, N2): with the confirmation of {@see check()}; without one only for a server that
+        // cannot check yet (the step before it said `coupon_check_unsupported`).
+        $payload = ['code' => $coupon] + ($confirmation !== null ? ['confirmation' => $confirmation] : []);
+
+        return $this->post('/coupon', $payload, SiteCoupon::SERVER_REFUSALS,
             static fn (string $code): \RuntimeException => new CouponRefused($code), 'coupon_request_failed');
+    }
+
+    /**
+     * Step 1 of a coupon (owner 2026-11-30, N2): `POST <source>/coupon/check`, the site key as for the snapshot, JSON
+     * `{"code": "<coupon>"}`. Nothing is spent: the answer (a `larena.coupon-check`, see {@see SiteCoupon::check()}) says
+     * what the coupon would give and carries a short-lived confirmation bound to this site and coupon. A refusal the
+     * server names ({@see SiteCoupon::CHECK_REFUSALS}) is a {@see CouponRefused} at once; a server without the address
+     * (404 from every server) is `coupon_check_unsupported`; otherwise as {@see redeem()}.
+     */
+    public function check(#[\SensitiveParameter] string $coupon): string
+    {
+        return $this->post('/coupon/check', ['code' => $coupon], SiteCoupon::CHECK_REFUSALS,
+            static fn (string $code): \RuntimeException => new CouponRefused($code), 'coupon_request_failed', 'coupon_check_unsupported');
     }
 
     /**
@@ -173,8 +190,9 @@ final readonly class SnapshotSource
      * @param array<string, string>                 $payload
      * @param list<string>                          $refusals the codes the server may name instead of a snapshot
      * @param \Closure(string): \RuntimeException  $refused
+     * @param ?string                               $missing the failure when every server answers 404 (an address they lack)
      */
-    private function post(string $path, array $payload, array $refusals, \Closure $refused, string $failed): string
+    private function post(string $path, array $payload, array $refusals, \Closure $refused, string $failed, ?string $missing = null): string
     {
         if ($this->siteKey === null) {
             throw new RuntimeException('licensing_site_key_missing');
@@ -196,7 +214,8 @@ final readonly class SnapshotSource
             if ($code !== null && in_array($code, $refusals, true)) {
                 throw $refused($code);
             }
-            $failure = $failed;
+            // An address this server does not have yet (`$missing`), unless another server answers it.
+            $failure = $missing !== null && $status === 404 && ($failure === null || $failure === $missing) ? $missing : $failed;
         }
 
         throw new RuntimeException($failure ?? 'licensing_source_missing');

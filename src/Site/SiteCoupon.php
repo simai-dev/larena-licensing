@@ -12,8 +12,11 @@ use RuntimeException;
  * A coupon entered on «Дополнения» (owner 2026-11-26: sales through an external shop, CRM or invoice, plus coupons),
  * in the shape Larena Server proposed on 2026-11-26 (msg-2cbd7406bf21401f811f), behind {@see SnapshotSource::redeem()}:
  *
- * - `POST <update server>/r/<product>[/<channel>]/coupon`, the site key as `Authorization: Bearer`, JSON `{"code": "<coupon>"}`
- *   (the server accepts spaces and lower case);
+ * - in two steps (owner 2026-11-30, N2): {@see check()} — `POST …/coupon/check` `{"code"}` says what the coupon would give,
+ *   spends nothing and hands a confirmation for 10 minutes; then {@see redeem()} with that confirmation;
+ * - `POST <update server>/r/<product>[/<channel>]/coupon`, the site key as `Authorization: Bearer`, JSON
+ *   `{"code": "<coupon>", "confirmation": "<token>"}` (the server accepts spaces and lower case; without `confirmation`
+ *   only for a server that cannot check yet);
  * - 200: the same signed envelope as `/entitlement`, already with what the coupon gave (an addon's capabilities and
  *   `updates_until[<package>]`, or the main licence), plus an unsigned note `coupon: {mode: granted|renewed, offer, ends_at}`;
  * - otherwise `{"error": code}`, one of {@see SERVER_REFUSALS}.
@@ -28,16 +31,30 @@ final readonly class SiteCoupon
     /** What a coupon may look like before it is sent: printable, 4 to 128 characters (spaces allowed). */
     public const string FORMAT = '/\A[\x21-\x7e](?:[\x20-\x7e]{2,126})[\x21-\x7e]\z/D';
 
-    /** What the server may answer instead of a snapshot. */
-    public const array SERVER_REFUSALS = [
+    /** An offer id as the server names it. */
+    private const string OFFER = '/\A[a-z0-9][a-z0-9._-]{0,63}\z/D';
+
+    /** What the server may answer to step 1 instead of what the coupon gives. */
+    public const array CHECK_REFUSALS = [
         'site_key_required', 'site_key_unknown', 'product_unknown', 'coupon_unknown', 'coupon_already_redeemed',
-        'coupon_product_mismatch', 'license_revoked', 'rate_limited', 'registration_unavailable', 'license_signature_invalid',
+        'coupon_product_mismatch', 'license_revoked', 'rate_limited', 'registration_unavailable',
     ];
+
+    /** What the server may answer to step 2 instead of a snapshot. */
+    public const array SERVER_REFUSALS = [
+        ...self::CHECK_REFUSALS, 'license_signature_invalid',
+        // The confirmation of step 1: unknown or for another site or coupon, past its 10 minutes, missing (a server that
+        // no longer takes a coupon in one step), or what the coupon gives changed since the check.
+        'coupon_confirmation_invalid', 'coupon_confirmation_expired', 'coupon_confirmation_required', 'coupon_changed',
+    ];
+
+    /** What a confirmation token may look like (opaque to the site). */
+    public const string CONFIRMATION = '/\A[A-Za-z0-9._~-]{16,256}\z/D';
 
     /** Every reason a coupon can end with, each with words in ru and en. */
     public const array REASONS = [
-        'coupon_granted', 'coupon_renewed', 'coupon_malformed', 'licensing_source_missing', 'coupon_request_failed',
-        'coupon_answer_refused', ...self::SERVER_REFUSALS,
+        'coupon_granted', 'coupon_renewed', 'coupon_changed_offer', 'coupon_checked', 'coupon_check_unsupported', 'coupon_check_invalid',
+        'coupon_malformed', 'licensing_source_missing', 'coupon_request_failed', 'coupon_answer_refused', ...self::SERVER_REFUSALS,
     ];
 
     /** @param Closure(): SnapshotSource $source */
@@ -45,18 +62,53 @@ final readonly class SiteCoupon
     {
     }
 
-    public function redeem(#[\SensitiveParameter] string $coupon): LicenceActionResult
+    /**
+     * Step 1 (owner 2026-11-30, N2): asks the server what the coupon would give; nothing is spent or kept. The answer:
+     *
+     * `{"schema": "larena.coupon-check", "mode": "granted|renewed|changed", "offer": "<id>", "title": "<words>"?,
+     *   "ends_at": "<ATOM>"?, "confirmation": "<token>", "expires_at": "<ATOM, at most 10 minutes on>"}`
+     *
+     * An answer of another shape is `coupon_check_invalid` (nothing spent); a server without the check is
+     * `coupon_check_unsupported` (done, no token: the page warns that the coupon is spent at once).
+     */
+    public function check(#[\SensitiveParameter] string $coupon, ?DateTimeImmutable $now = null): CouponPreview
+    {
+        $coupon = trim($coupon);
+        if (preg_match(self::FORMAT, $coupon) !== 1) {
+            return new CouponPreview(false, 'coupon_malformed');
+        }
+        $source = ($this->source)();
+        if (!$source->hasSiteKey()) {
+            return new CouponPreview(false, 'site_key_required');
+        }
+        try {
+            $answer = $source->check($coupon);
+        } catch (CouponRefused $refused) {
+            return new CouponPreview(false, $refused->reason(), true);
+        } catch (RuntimeException $failure) {
+            $reason = in_array($failure->getMessage(), ['licensing_source_missing', 'coupon_check_unsupported'], true) ? $failure->getMessage() : 'coupon_request_failed';
+
+            return new CouponPreview($reason === 'coupon_check_unsupported', $reason, true);
+        }
+
+        return self::preview($answer, $now ?? new DateTimeImmutable());
+    }
+
+    public function redeem(#[\SensitiveParameter] string $coupon, #[\SensitiveParameter] ?string $confirmation = null): LicenceActionResult
     {
         $coupon = trim($coupon);
         if (preg_match(self::FORMAT, $coupon) !== 1) {
             return new LicenceActionResult(false, 'coupon_malformed');
+        }
+        if ($confirmation !== null && preg_match(self::CONFIRMATION, $confirmation) !== 1) {
+            return new LicenceActionResult(false, 'coupon_confirmation_invalid');
         }
         $source = ($this->source)();
         if (!$source->hasSiteKey()) {
             return new LicenceActionResult(false, 'site_key_required');
         }
         try {
-            $answer = $source->redeem($coupon);
+            $answer = $source->redeem($coupon, $confirmation);
         } catch (CouponRefused $refused) {
             return new LicenceActionResult(false, $refused->reason(), true);
         } catch (RuntimeException $failure) {
@@ -71,7 +123,41 @@ final readonly class SiteCoupon
         }
         $note = self::note($answer);
 
-        return new LicenceActionResult(true, $note['mode'] === 'renewed' ? 'coupon_renewed' : 'coupon_granted', true, '', $note['offer'], $note['ends_at']);
+        $reason = match ($note['mode']) {
+            'renewed' => 'coupon_renewed',
+            'changed' => 'coupon_changed_offer',
+            default => 'coupon_granted',
+        };
+
+        return new LicenceActionResult(true, $reason, true, '', $note['offer'], $note['ends_at']);
+    }
+
+    /** A `larena.coupon-check` answer read strictly: any part out of shape makes the whole answer `coupon_check_invalid`. */
+    private static function preview(string $answer, DateTimeImmutable $now): CouponPreview
+    {
+        $invalid = new CouponPreview(false, 'coupon_check_invalid', true);
+        $data = json_decode($answer, true, 8);
+        if (!is_array($data) || ($data['schema'] ?? null) !== 'larena.coupon-check' || !in_array($data['mode'] ?? null, CouponPreview::MODES, true)
+            || !is_string($data['offer'] ?? null) || preg_match(self::OFFER, $data['offer']) !== 1
+            || !is_string($data['confirmation'] ?? null) || preg_match(self::CONFIRMATION, $data['confirmation']) !== 1
+            || !is_string($data['expires_at'] ?? null)) {
+            return $invalid;
+        }
+        $expires = DateTimeImmutable::createFromFormat(DATE_ATOM, $data['expires_at']);
+        // A token already past, or one meant to live longer than the agreed 10 minutes (with a minute for clocks).
+        if ($expires === false || $expires <= $now || $expires->getTimestamp() > $now->getTimestamp() + 11 * 60) {
+            return $invalid;
+        }
+        $ends = null;
+        if (($data['ends_at'] ?? null) !== null) {
+            $ends = is_string($data['ends_at']) ? DateTimeImmutable::createFromFormat(DATE_ATOM, $data['ends_at']) : false;
+            if ($ends === false) {
+                return $invalid;
+            }
+        }
+        $title = is_string($data['title'] ?? null) && preg_match('/\A[^\x00-\x1f\x7f<>]{1,120}\z/u', $data['title']) === 1 ? $data['title'] : null;
+
+        return new CouponPreview(true, 'coupon_checked', true, $data['mode'], $data['offer'], $title, $ends, $data['confirmation'], $expires);
     }
 
     /**
@@ -83,9 +169,9 @@ final readonly class SiteCoupon
     {
         $data = json_decode($answer, true, 8);
         $note = is_array($data) && is_array($data['coupon'] ?? null) ? $data['coupon'] : [];
-        $offer = is_string($note['offer'] ?? null) && preg_match('/\A[a-z0-9][a-z0-9._-]{0,63}\z/D', $note['offer']) === 1 ? $note['offer'] : null;
+        $offer = is_string($note['offer'] ?? null) && preg_match(self::OFFER, $note['offer']) === 1 ? $note['offer'] : null;
         $ends = is_string($note['ends_at'] ?? null) ? DateTimeImmutable::createFromFormat(DATE_ATOM, $note['ends_at']) : false;
 
-        return ['mode' => ($note['mode'] ?? null) === 'renewed' ? 'renewed' : 'granted', 'offer' => $offer, 'ends_at' => $ends === false ? null : $ends];
+        return ['mode' => in_array($note['mode'] ?? null, CouponPreview::MODES, true) ? $note['mode'] : 'granted', 'offer' => $offer, 'ends_at' => $ends === false ? null : $ends];
     }
 }

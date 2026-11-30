@@ -3,7 +3,7 @@
   "schema_version": 1,
   "repository": "simai/larena-licensing",
   "specs_repo": "simai/larena-specs",
-  "specs_commit": "68eda421a7a60aeaad949bac9ef9e261b374aa04",
+  "specs_commit": "f683aaeef7658016583d3c706498a9435b6ab68a",
   "links": [
     { "path": "docs/architecture/larena-licensing-updates-purchase.md", "anchor": "principles", "why": "Code asks for a right to a function, never for a plan; paid or free is catalog data." },
     { "path": "docs/architecture/larena-licensing-updates-purchase.md", "anchor": "vocabulary", "why": "The words this package uses: right, snapshot, licence, addon, trial, updates until." },

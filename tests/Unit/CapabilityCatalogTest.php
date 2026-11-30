@@ -19,8 +19,8 @@ $fx->key('larena-entitlement-test');
 $free = 'larena.capability.content.base';
 $paid = 'larena.capability.chat.base';
 
-// 1. The shipped catalog: 48 functions, the free ones free, the paid ones not, each with an area and its words.
-check(count($catalog->all()) === 48, 'the catalog ships every registry capability');
+// 1. The shipped catalog: 49 functions, the free ones free, the paid ones not, each with an area and its words.
+check(count($catalog->all()) === 49, 'the catalog ships every registry capability');
 check($catalog->get($free)?->isFree() === true && $catalog->get($paid)?->isFree() === false, 'tiers come from the registry');
 check(in_array($free, $catalog->freeIds(), true) && !in_array($paid, $catalog->freeIds(), true), 'free ids');
 check($catalog->get($paid)?->trialEligible === true && $catalog->get('larena.capability.telephony.enterprise_operations')?->tier === 'enterprise', 'trial and enterprise kept');
@@ -50,7 +50,7 @@ check(str_contains($provider, '...$app->make(CapabilityCatalog::class)->freeIds(
 // 3. The read model: each function with its decision; a test address opens paid ones as development.
 $entries = (new SiteCapabilities($catalog, $fx->site($fx->folder() . '/s.json', free: $catalog->freeIds())))->all();
 $byId = array_column($entries, null, 'id');
-check(count($entries) === 48 && $byId[$free]['decision'] === SiteCapabilities::ALLOWED && $byId[$free]['free'] === true, 'free: allowed');
+check(count($entries) === 49 && $byId[$free]['decision'] === SiteCapabilities::ALLOWED && $byId[$free]['free'] === true, 'free: allowed');
 check($byId[$paid]['decision'] === SiteCapabilities::NEEDS_LICENCE && $byId[$paid]['trial_eligible'] === true && $byId[$paid]['package'] === 'larena/chat', 'paid: needs a licence');
 check(str_starts_with($byId[$paid]['title_key'], 'larena-licensing::capabilities.items.chat.base'), 'plain title key');
 $dev = (new SiteCapabilities($catalog, $fx->site($fx->folder() . '/s.json', host: 'larena.test', free: $catalog->freeIds())))->get($paid);

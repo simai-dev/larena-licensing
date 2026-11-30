@@ -23,7 +23,7 @@ return [
         'audit' => ['base' => ['title' => 'Activity journal', 'description' => 'Who changed what on the site, and when.']],
         'auth' => ['base' => ['title' => 'Sign-in and accounts', 'description' => 'Signing in to the admin, passwords and sign-in confirmation.']],
         'automation' => ['base' => ['title' => 'Automation', 'description' => 'Rules that act on the site\'s events by themselves.']],
-        'backup' => ['base' => ['title' => 'Backups', 'description' => 'Copies of the site and its data, and restoring from them.']],
+        'backup' => ['base' => ['title' => 'Backups', 'description' => 'Copies of the site and its data, and restoring from them.'], 'remote' => ['title' => 'Backups outside the server', 'description' => 'Site backups go encrypted to S3-compatible storage; restore from that storage.']],
         'chat' => ['base' => ['title' => 'Chat', 'description' => 'Real-time messages between staff and visitors.']],
         'cockpit' => ['base' => ['title' => 'Control desk', 'description' => 'One panel to run several sites.']],
         'content' => ['base' => ['title' => 'Pages and articles', 'description' => 'The site\'s pages, news and articles, with publishing.']],

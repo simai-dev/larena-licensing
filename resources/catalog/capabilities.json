@@ -5,7 +5,7 @@
     "source": {
         "registry_id": "larena.capability_registry.package_portfolio.v2",
         "registry_schema": "larena.capability_registry.v2",
-        "capability_count": 48
+        "capability_count": 49
     },
     "areas": [
         "site",
@@ -121,6 +121,21 @@
             "requires": [],
             "title_key": "larena-licensing::capabilities.items.backup.base.title",
             "description_key": "larena-licensing::capabilities.items.backup.base.description"
+        },
+        {
+            "id": "larena.capability.backup.remote",
+            "package": "larena/backup-remote",
+            "kind": "package_baseline",
+            "tier": "paid",
+            "trial_eligible": true,
+            "trial_days": 14,
+            "area": "operations",
+            "always_on": false,
+            "requires": [
+                "larena.capability.backup.base"
+            ],
+            "title_key": "larena-licensing::capabilities.items.backup.remote.title",
+            "description_key": "larena-licensing::capabilities.items.backup.remote.description"
         },
         {
             "id": "larena.capability.chat.base",

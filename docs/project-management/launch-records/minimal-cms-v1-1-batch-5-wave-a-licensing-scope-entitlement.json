@@ -123,7 +123,8 @@
     "AUTHORS",
     "CITATION.cff",
     "REUSE.toml",
-    "src/Catalog/KnownCapabilities.php"
+    "src/Catalog/KnownCapabilities.php",
+    ".github/workflows/larena-package-ci.yml"
   ],
   "forbidden_files": [
     "src/Runtime/SnapshotLicensingRuntime.php",

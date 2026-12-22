@@ -94,8 +94,10 @@ final readonly class SnapshotSource
      * `POST <source>/coupon`, the site key as for the snapshot, JSON `{"code": "<coupon>"}`. The answer is the same signed
      * envelope as `/entitlement`, now with what the coupon gave, plus an unsigned `coupon` note; a refusal the server
      * names ({@see SiteCoupon::SERVER_REFUSALS}) is a {@see CouponRefused} at once, and so is one this site does not know
-     * yet ({@see unknownRefusal()}). A network failure or any other answer tries the next source; when none answers, a RuntimeException `coupon_request_failed` (or `licensing_source_missing`,
-     * `licensing_site_key_missing`).
+     * yet ({@see unknownRefusal()}). A network failure or any other answer tries the next source. Such a server may have
+     * spent the coupon without saying so: after it only a 2xx counts, no refusal of another server proves the coupon
+     * unspent, and without one it is a RuntimeException `coupon_redeem_unanswered`. When every server just lacks the address
+     * (404), nothing was spent: `coupon_request_failed` (or `licensing_source_missing`, `licensing_site_key_missing`).
      */
     public function redeem(#[\SensitiveParameter] string $coupon, #[\SensitiveParameter] ?string $confirmation = null): string
     {
@@ -104,7 +106,7 @@ final readonly class SnapshotSource
         $payload = ['code' => $coupon] + ($confirmation !== null ? ['confirmation' => $confirmation] : []);
 
         return $this->post('/coupon', $payload, SiteCoupon::SERVER_REFUSALS,
-            static fn (string $code): \RuntimeException => new CouponRefused($code), 'coupon_request_failed', null, true);
+            static fn (string $code): \RuntimeException => new CouponRefused($code), 'coupon_request_failed', null, true, 'coupon_redeem_unanswered');
     }
 
     /**
@@ -112,7 +114,7 @@ final readonly class SnapshotSource
      * `{"code": "<coupon>"}`. Nothing is spent: the answer (a `larena.coupon-check`, see {@see SiteCoupon::check()}) says
      * what the coupon would give and carries a short-lived confirmation bound to this site and coupon. A refusal the
      * server names ({@see SiteCoupon::CHECK_REFUSALS}) is a {@see CouponRefused} at once; a server without the address
-     * (404 from every server) is `coupon_check_unsupported`; otherwise as {@see redeem()}.
+     * (404 from every server) is `coupon_check_unsupported`; when none answers, `coupon_request_failed` (nothing was spent).
      */
     public function check(#[\SensitiveParameter] string $coupon): string
     {
@@ -192,8 +194,10 @@ final readonly class SnapshotSource
      * @param \Closure(string): \RuntimeException  $refused
      * @param ?string                               $missing the failure when every server answers 404 (an address they lack)
      * @param bool                                  $coupon  a refusal outside `$refusals` is a {@see CouponRefused} too
+     * @param ?string                               $unsure  the failure after a server that may have done it and did not say
+     *                                                       (default `$failed`); then only a 2xx of another server is an answer
      */
-    private function post(string $path, array $payload, array $refusals, \Closure $refused, string $failed, ?string $missing = null, bool $coupon = false): string
+    private function post(string $path, array $payload, array $refusals, \Closure $refused, string $failed, ?string $missing = null, bool $coupon = false, ?string $unsure = null): string
     {
         if ($this->siteKey === null) {
             throw new RuntimeException('licensing_site_key_missing');
@@ -205,23 +209,29 @@ final readonly class SnapshotSource
                 [$status, $answer] = ($this->get)($source . $path, ['Authorization' => 'Bearer ' . $this->siteKey, 'Content-Type' => 'application/json'],
                     min(60, max(1, $this->timeoutSeconds)), max(1, $this->connectTimeoutSeconds), SnapshotVerifier::MAX_BYTES, $body);
             } catch (\Throwable) {
-                $failure = $failed;
+                $failure = $unsure ?? $failed;
                 continue;
             }
             if ($status >= 200 && $status < 300) {
                 return $answer;
             }
+            if ($unsure !== null && $failure === $unsure) {
+                continue;
+            }
             $code = self::errorCode($answer);
             if ($code !== null && in_array($code, $refusals, true)) {
                 throw $refused($code);
             }
-            // After a server that may have taken the coupon and did not say (a lost connection, a 5xx), another server's
-            // unknown word does not prove the coupon unspent.
-            if ($coupon && $failure !== $failed && ($unknown = self::unknownRefusal($status, $answer)) !== null) {
+            // Unknown words count only while every server before this one just lacked the address.
+            if ($coupon && ($failure !== $failed || $unsure !== null) && ($unknown = self::unknownRefusal($status, $answer)) !== null) {
                 throw $unknown;
             }
             // An address this server does not have yet (`$missing`), unless another server answers it.
-            $failure = $missing !== null && $status === 404 && ($failure === null || $failure === $missing) ? $missing : $failed;
+            $failure = match (true) {
+                $status !== 404 => $unsure ?? $failed,
+                $missing !== null && ($failure === null || $failure === $missing) => $missing,
+                default => $failed,
+            };
         }
 
         throw new RuntimeException($failure ?? 'licensing_source_missing');

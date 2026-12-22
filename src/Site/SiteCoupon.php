@@ -20,7 +20,8 @@ use RuntimeException;
  * - 200: the same signed envelope as `/entitlement`, already with what the coupon gave (an addon's capabilities and
  *   `updates_until[<package>]`, or the main licence), plus an unsigned note `coupon: {mode: granted|renewed, offer, ends_at}`;
  * - otherwise `{"error": code}`, one of {@see SERVER_REFUSALS}; a refusal not on that list is said to be one, with its code
- *   (`coupon_refused_code`, `coupon_refused`), and is never taken for a lost connection ({@see SnapshotSource::redeem()}).
+ *   (`coupon_refused_code`, `coupon_refused`), and is never taken for a lost connection ({@see SnapshotSource::redeem()});
+ * - no answer to step 2 (a lost connection, a 5xx): the coupon may be spent, said so (`coupon_redeem_unanswered`).
  *
  * The envelope is verified exactly like a refresh and kept only when it verifies; the unsigned note only feeds the words.
  * Answered here without a request: a coupon that cannot be one (`coupon_malformed`), no site key (`site_key_required`).
@@ -61,7 +62,7 @@ final readonly class SiteCoupon
     /** Every reason a coupon can end with, each with words in ru and en. */
     public const array REASONS = [
         'coupon_granted', 'coupon_renewed', 'coupon_changed_offer', 'coupon_checked', 'coupon_check_unsupported', 'coupon_check_invalid',
-        'coupon_malformed', 'licensing_source_missing', 'coupon_request_failed', 'coupon_answer_refused', 'coupon_refused', 'coupon_refused_code', ...self::SERVER_REFUSALS,
+        'coupon_malformed', 'licensing_source_missing', 'coupon_request_failed', 'coupon_redeem_unanswered', 'coupon_answer_refused', 'coupon_refused', 'coupon_refused_code', ...self::SERVER_REFUSALS,
     ];
 
     /** @param Closure(): SnapshotSource $source */
@@ -119,7 +120,10 @@ final readonly class SiteCoupon
         } catch (CouponRefused $refused) {
             return new LicenceActionResult(false, $refused->reason(), true, $refused->detail);
         } catch (RuntimeException $failure) {
-            return new LicenceActionResult(false, $failure->getMessage() === 'licensing_source_missing' ? 'licensing_source_missing' : 'coupon_request_failed', true);
+            // Unlike the check, a server that did not answer here may have spent the coupon (`coupon_redeem_unanswered`).
+            $reason = in_array($failure->getMessage(), ['licensing_source_missing', 'coupon_redeem_unanswered'], true) ? $failure->getMessage() : 'coupon_request_failed';
+
+            return new LicenceActionResult(false, $reason, true);
         }
         try {
             $this->licensing->accept($answer, SnapshotStore::REFRESH);

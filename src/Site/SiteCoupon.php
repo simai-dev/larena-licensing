@@ -22,7 +22,8 @@ use RuntimeException;
  * - otherwise `{"error": code}`, one of {@see SERVER_REFUSALS}; a refusal not on that list is said to be one, with its code
  *   (`coupon_refused_code`, `coupon_refused`), and is never taken for a lost connection ({@see SnapshotSource::redeem()});
  * - no answer to step 2 (a lost connection, a 5xx): the coupon may be spent, said so (`coupon_redeem_unanswered`); so is
- *   `registration_unavailable` there: the update server says it too when it lost the registration server's answer.
+ *   `registration_unavailable` there: the update server says it too when it lost the registration server's answer. Its
+ *   `license_signature_invalid` there comes after the coupon is spent: `coupon_answer_refused`, as a forged answer.
  *
  * The envelope is verified exactly like a refresh and kept only when it verifies; the unsigned note only feeds the words.
  * Answered here without a request: a coupon that cannot be one (`coupon_malformed`), no site key (`site_key_required`).
@@ -119,8 +120,11 @@ final readonly class SiteCoupon
         try {
             $answer = $source->redeem($coupon, $confirmation);
         } catch (CouponRefused $refused) {
-            return $refused->reason() === 'registration_unavailable' ? new LicenceActionResult(false, 'coupon_redeem_unanswered', true)
-                : new LicenceActionResult(false, $refused->reason(), true, $refused->detail);
+            return match ($refused->reason()) {
+                'registration_unavailable' => new LicenceActionResult(false, 'coupon_redeem_unanswered', true),
+                'license_signature_invalid' => new LicenceActionResult(false, 'coupon_answer_refused', true, $refused->reason()),
+                default => new LicenceActionResult(false, $refused->reason(), true, $refused->detail),
+            };
         } catch (RuntimeException $failure) {
             // Unlike the check, a server that did not answer here may have spent the coupon (`coupon_redeem_unanswered`).
             $reason = in_array($failure->getMessage(), ['licensing_source_missing', 'coupon_redeem_unanswered'], true) ? $failure->getMessage() : 'coupon_request_failed';

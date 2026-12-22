@@ -165,8 +165,13 @@ foreach (SiteCoupon::SERVER_REFUSALS as $refusal) {
     $server->answers = ['/coupon' => [409, json_encode(['error' => $refusal], JSON_THROW_ON_ERROR)]];
     $result = $coupon->redeem('larena 2026 abcd');
     // The registration server's answer lost behind the update server: the coupon may be spent, as with no answer at all.
-    $expected = $refusal === 'registration_unavailable' ? 'coupon_redeem_unanswered' : $refusal;
-    check(!$result->done && $result->reasonCode === $expected && $result->detail === '' && $result->requested, 'the server refusal comes back: ' . $refusal);
+    // The update server checks the signature after the coupon is spent.
+    [$expected, $detail] = match ($refusal) {
+        'registration_unavailable' => ['coupon_redeem_unanswered', ''],
+        'license_signature_invalid' => ['coupon_answer_refused', 'license_signature_invalid'],
+        default => [$refusal, ''],
+    };
+    check(!$result->done && $result->reasonCode === $expected && $result->detail === $detail && $result->requested, 'the server refusal comes back: ' . $refusal);
     check(count($server->log()) === 1, 'a named refusal asks no other source: ' . $refusal);
 }
 $server->reset();
@@ -267,6 +272,16 @@ foreach (['nothing' => null, '500' => [500, 'oops'], '404' => $absent, 'a refusa
     check($pair($away, $other)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_redeem_unanswered', "the registration server is away, the other server says {$how}: maybe spent");
     check($pair($away, $other)->check('LARENA-2026-ABCD')->reasonCode === 'registration_unavailable', "the check, the other server says {$how}: the registration server is away");
 }
+// The update server got a licence it could not verify: the coupon is already spent. The check
+// signs nothing: such an answer there is a failed request, nothing spent.
+$unsigned = [503, '{"error":"license_signature_invalid"}'];
+foreach (['nothing' => null, '500' => [500, 'oops'], '404' => $absent, 'a refusal' => $refusedBy('coupon_unknown'), 'the same' => $unsigned] as $how => $other) {
+    check($pair($unsigned, $other)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_answer_refused', "a signature refused, the other server says {$how}: support, maybe spent");
+}
+check($pair($absent, $unsigned)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_answer_refused', 'the first lacks the address, the second refused the signature: support');
+check($pair(null, $unsigned)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_redeem_unanswered', 'lost, then a refused signature: maybe spent');
+check($pair($unsigned, null)->check('LARENA-2026-ABCD')->reasonCode === 'coupon_request_failed' && $pair($unsigned, $unsigned)->check('LARENA-2026-ABCD')->reasonCode === 'coupon_request_failed',
+    'the check and a refused signature: as before');
 foreach (['lost' => null, '500' => [500, 'oops'], '404' => $absent] as $how => $first) {
     check($pair($first, $away)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_redeem_unanswered', "{$how}, then the registration server is away: maybe spent");
     check($pair($first, $away)->check('LARENA-2026-ABCD')->reasonCode === 'registration_unavailable', "{$how}, then the registration server is away: said by the check");
@@ -426,7 +441,9 @@ foreach (['ru', 'en'] as $locale) {
         check(str_contains($words['licence']['reasons'][$reason], $locale === 'ru' ? 'не потрачен' : 'not spent'), $locale . ': the coupon is not spent, said for ' . $reason);
     }
     // After a redemption without a clear answer nothing promises that the coupon is unspent.
-    foreach (['coupon_redeem_unanswered', 'registration_unavailable', 'coupon_answer_refused'] as $reason) {
+    // Nor do the refusals the registration server gives before it looks whether the coupon was spent (by an earlier try).
+    foreach (['coupon_redeem_unanswered', 'registration_unavailable', 'coupon_answer_refused', 'coupon_unknown', 'coupon_already_redeemed',
+        'coupon_confirmation_invalid', 'coupon_confirmation_expired', 'coupon_confirmation_required', 'coupon_changed'] as $reason) {
         check(!str_contains($words['licence']['reasons'][$reason], $locale === 'ru' ? 'не потрачен' : 'not spent'), $locale . ': no promise in ' . $reason);
     }
     check(str_contains($words['licence']['reasons']['coupon_redeem_unanswered'], $locale === 'ru' ? 'мог быть потрачен: откройте «Лицензию» и нажмите «Обновить сейчас»' : 'may have been spent: open “Licence” and press “Refresh now”'), $locale . ': what to do about it');

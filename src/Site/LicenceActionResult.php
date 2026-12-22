@@ -7,8 +7,8 @@ namespace Larena\Licensing\Site;
 /**
  * What one licence action of the admin came to («Обновить сейчас», a snapshot file, a site key, a coupon): done or
  * not, with a reason code said in words by `larena-licensing::licensing.licence.reasons.<code>`. `requested` tells
- * whether a server was asked; `detail` is the verifier's own code for an answer that did not verify. Nothing here
- * carries the key, the coupon, a signature or the snapshot.
+ * whether a server was asked; `detail` is the verifier's own code for an answer that did not verify, or the server's code
+ * of a coupon refusal this site has no words for. Nothing here carries the key, the coupon, a signature or the snapshot.
  */
 final readonly class LicenceActionResult
 {

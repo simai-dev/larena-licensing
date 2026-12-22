@@ -31,6 +31,8 @@ final readonly class CouponPreview
         public ?DateTimeImmutable $endsAt = null,
         #[\SensitiveParameter] public ?string $confirmation = null,
         public ?DateTimeImmutable $expiresAt = null,
+        /** The server's own code of a refusal this site has no words for (`coupon_refused_code`), checked to be a code. */
+        public string $detail = '',
     ) {
     }
 
@@ -45,11 +47,11 @@ final readonly class CouponPreview
         return LicenceActionResult::WORDS . $this->reasonCode;
     }
 
-    /** @return array{done: bool, reason_code: string, requested: bool, mode: ?string, offer: ?string, ends_at: ?string, expires_at: ?string} */
+    /** @return array{done: bool, reason_code: string, requested: bool, detail: string, mode: ?string, offer: ?string, ends_at: ?string, expires_at: ?string} */
     public function toArray(): array
     {
         // Never the token.
-        return ['done' => $this->done, 'reason_code' => $this->reasonCode, 'requested' => $this->requested, 'mode' => $this->mode,
+        return ['done' => $this->done, 'reason_code' => $this->reasonCode, 'requested' => $this->requested, 'detail' => $this->detail, 'mode' => $this->mode,
             'offer' => $this->offer, 'ends_at' => $this->endsAt?->format(DATE_ATOM), 'expires_at' => $this->expiresAt?->format(DATE_ATOM)];
     }
 }

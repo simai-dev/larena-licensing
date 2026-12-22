@@ -192,6 +192,55 @@ check(!$result->done && $result->reasonCode === 'coupon_answer_refused' && $resu
 $server->answers = ['/coupon' => [500, 'oops']];
 check($coupon->redeem('LARENA-2026-MNOP')->reasonCode === 'coupon_request_failed', 'an unnamed answer is a failed request');
 
+// --- A refusal this site does not know: said to be one, with its code; a broken server, a page or a proxy is not one.
+$sources = ['https://updates.example.com/r/larena/stable', 'https://updates.example.org/r/larena/stable'];
+$twoServers = new SiteCoupon($couponSite, static fn () => $source($siteKey, $sources));
+$answers = [
+    // status, body, reason, detail
+    [409, '{"error":"coupon_region_closed"}', 'coupon_refused_code', 'coupon_region_closed'],
+    [422, '{"error":"coupon_region_closed"}', 'coupon_refused_code', 'coupon_region_closed'],
+    [400, '{"error":"coupon_region_closed"}', 'coupon_refused_code', 'coupon_region_closed'],
+    [409, '{"error":"' . str_repeat('a', 64) . '"}', 'coupon_refused_code', str_repeat('a', 64)],
+    // Not a code: the refusal without it.
+    [409, '{"error":"<b>Bad</b> LARENA-2026"}', 'coupon_refused', ''],
+    [409, '{"error":"купон"}', 'coupon_refused', ''],
+    [409, '{"error":"' . str_repeat('a', 65) . '"}', 'coupon_refused', ''],
+    [409, '{"error":"coupon_region_closed\\n"}', 'coupon_refused', ''],
+    // Not surely the server's refusal: as a lost connection, nothing said of a refusal.
+    [500, '{"error":"coupon_region_closed"}', 'coupon_request_failed', ''],
+    [503, '{"error":"coupon_region_closed"}', 'coupon_request_failed', ''],
+    [302, '{"error":"coupon_region_closed"}', 'coupon_request_failed', ''],
+    [400, '{"error":"Connection to the cache was lost"}', 'coupon_request_failed', ''],
+    [409, '<html><body>Conflict</body></html>', 'coupon_request_failed', ''],
+    [403, '{"error":"forbidden","request_id":"1"}', 'coupon_request_failed', ''],
+    [422, '{"message":"Invalid","errors":{"code":["x"]}}', 'coupon_request_failed', ''],
+    [409, '{"error":{"code":"coupon_region_closed"}}', 'coupon_request_failed', ''],
+    [409, '{"error":""}', 'coupon_request_failed', ''],
+    [409, '"coupon_region_closed"', 'coupon_request_failed', ''],
+    [409, '', 'coupon_request_failed', ''],
+    [409, '{"error":"' . str_repeat('a', 5000) . '"}', 'coupon_request_failed', ''],
+];
+foreach ($answers as [$status, $body, $reason, $detail]) {
+    $what = $status . ' ' . substr($body, 0, 60);
+    $server->reset();
+    $server->answers = ['/coupon' => [$status, $body]];
+    $result = $twoServers->redeem('LARENA-2026-ABCD', 'cc_0123456789abcdef0123');
+    check(!$result->done && $result->requested && $result->reasonCode === $reason && $result->detail === $detail, 'redeem: ' . $what . ', got ' . $result->reasonCode . ' ' . $result->detail);
+    check(count($server->log()) === ($reason === 'coupon_request_failed' ? 2 : 1), 'a refusal asks no other server, anything else does: ' . $what);
+    $server->answers = ['/coupon/check' => [$status, $body]];
+    $refused = $twoServers->check('LARENA-2026-ABCD');
+    check(!$refused->done && $refused->reasonCode === $reason && $refused->detail === $detail && $refused->toArray()['detail'] === $detail, 'check: ' . $what . ', got ' . $refused->reasonCode);
+}
+$server->answers = ['/coupon' => [404, '{"error":"coupon_region_closed"}']];
+check($coupon->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_request_failed', 'an address the server lacks is not a refusal');
+$server->down = true;
+check($coupon->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_request_failed' && $coupon->check('LARENA-2026-ABCD')->reasonCode === 'coupon_request_failed', 'a lost connection stays one');
+$server->down = false;
+// The first server took the coupon and the connection broke: the second one's unknown word does not say it is unspent.
+$halfway = new SiteCoupon($couponSite, static fn () => new SnapshotSource($sources, $siteKey, static fn (string $url): array => str_contains($url, 'example.com')
+    ? throw new RuntimeException('lost') : [409, '{"error":"coupon_region_closed"}']));
+check($halfway->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_request_failed', 'unknown after a lost connection: not called unspent');
+
 // --- A coupon in two steps (owner 2026-11-30, N2): the check spends nothing and hands a confirmation for 10 minutes.
 $now = new DateTimeImmutable('2026-11-30T12:00:00+00:00');
 $checkAnswer = ['schema' => 'larena.coupon-check', 'mode' => 'granted', 'offer' => 'docara-addon', 'title' => 'Docara',
@@ -342,6 +391,10 @@ foreach (['ru', 'en'] as $locale) {
     foreach ([...SiteLicence::REASONS, ...SiteCoupon::REASONS, 'addons_refreshed', 'addons_request_failed', 'addons_list_invalid'] as $reason) {
         check(is_string($words['licence']['reasons'][$reason] ?? null) && $words['licence']['reasons'][$reason] !== '', $locale . ' words for ' . $reason);
     }
+    foreach (['license_offer_differs', 'license_term_exceeds_offer', 'coupon_offer_retired', 'coupon_refused', 'coupon_refused_code'] as $reason) {
+        check(str_contains($words['licence']['reasons'][$reason], $locale === 'ru' ? 'не потрачен' : 'not spent'), $locale . ': the coupon is not spent, said for ' . $reason);
+    }
+    check(str_contains($words['licence']['reasons']['coupon_refused_code'], ':detail') && !str_contains($words['licence']['reasons']['coupon_refused'], ':'), $locale . ': the code only where there is one');
     foreach (['active', 'trial', 'grace', 'stale', 'expired', 'suspended', 'revoked', 'missing', 'invalid', 'development'] as $state) {
         check(is_string($words['licence']['states'][$state] ?? null) && $words['licence']['states'][$state] !== '', $locale . ' words for state ' . $state);
     }

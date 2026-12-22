@@ -19,7 +19,8 @@ use RuntimeException;
  *   only for a server that cannot check yet);
  * - 200: the same signed envelope as `/entitlement`, already with what the coupon gave (an addon's capabilities and
  *   `updates_until[<package>]`, or the main licence), plus an unsigned note `coupon: {mode: granted|renewed, offer, ends_at}`;
- * - otherwise `{"error": code}`, one of {@see SERVER_REFUSALS}.
+ * - otherwise `{"error": code}`, one of {@see SERVER_REFUSALS}; a refusal not on that list is said to be one, with its code
+ *   (`coupon_refused_code`, `coupon_refused`), and is never taken for a lost connection ({@see SnapshotSource::redeem()}).
  *
  * The envelope is verified exactly like a refresh and kept only when it verifies; the unsigned note only feeds the words.
  * Answered here without a request: a coupon that cannot be one (`coupon_malformed`), no site key (`site_key_required`).
@@ -38,6 +39,12 @@ final readonly class SiteCoupon
     public const array CHECK_REFUSALS = [
         'site_key_required', 'site_key_unknown', 'product_unknown', 'coupon_unknown', 'coupon_already_redeemed',
         'coupon_product_mismatch', 'license_revoked', 'rate_limited', 'registration_unavailable',
+        // The coupon does not fit the licence the site holds, or would end it later than the server allows ahead: refused
+        // before anything is spent (larena-server-registration Coupons::spend(), one transaction).
+        'license_offer_differs', 'license_term_exceeds_offer',
+        // Its offer is off sale. The registration server stopped refusing for this on 2026-12-11 (a retired offer honours
+        // its coupons); the update server still passes the code on, so an older server's answer has words.
+        'coupon_offer_retired',
     ];
 
     /** What the server may answer to step 2 instead of a snapshot. */
@@ -54,7 +61,7 @@ final readonly class SiteCoupon
     /** Every reason a coupon can end with, each with words in ru and en. */
     public const array REASONS = [
         'coupon_granted', 'coupon_renewed', 'coupon_changed_offer', 'coupon_checked', 'coupon_check_unsupported', 'coupon_check_invalid',
-        'coupon_malformed', 'licensing_source_missing', 'coupon_request_failed', 'coupon_answer_refused', ...self::SERVER_REFUSALS,
+        'coupon_malformed', 'licensing_source_missing', 'coupon_request_failed', 'coupon_answer_refused', 'coupon_refused', 'coupon_refused_code', ...self::SERVER_REFUSALS,
     ];
 
     /** @param Closure(): SnapshotSource $source */
@@ -84,7 +91,7 @@ final readonly class SiteCoupon
         try {
             $answer = $source->check($coupon);
         } catch (CouponRefused $refused) {
-            return new CouponPreview(false, $refused->reason(), true);
+            return new CouponPreview(false, $refused->reason(), true, detail: $refused->detail);
         } catch (RuntimeException $failure) {
             $reason = in_array($failure->getMessage(), ['licensing_source_missing', 'coupon_check_unsupported'], true) ? $failure->getMessage() : 'coupon_request_failed';
 
@@ -110,7 +117,7 @@ final readonly class SiteCoupon
         try {
             $answer = $source->redeem($coupon, $confirmation);
         } catch (CouponRefused $refused) {
-            return new LicenceActionResult(false, $refused->reason(), true);
+            return new LicenceActionResult(false, $refused->reason(), true, $refused->detail);
         } catch (RuntimeException $failure) {
             return new LicenceActionResult(false, $failure->getMessage() === 'licensing_source_missing' ? 'licensing_source_missing' : 'coupon_request_failed', true);
         }

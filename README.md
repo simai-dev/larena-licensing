@@ -76,7 +76,11 @@ site's own.
 - **Admin.** The state goes to the admin's alert bar (`larena/licensing`); the public site never changes. The admin's
   section «Лицензия и обновления» reads `Site\SiteLicence` (the state and dates, «Обновить сейчас», a snapshot file,
   the site key, never shown back), `Site\SiteCoupon` (`POST <source>/coupon` with `{"code"}`, Larena Server's shape of
-  2026-11-26; the answer verified like a refresh) and `Site\SiteAddons` (`GET <source>/addons`, `larena.addon-list`,
+  2026-11-26; the answer verified like a refresh; a refusal it does not know is `coupon_refused_code` with the server's
+  code in `detail`, never a lost connection; no answer to the redemption, or
+  `registration_unavailable` there, is `coupon_redeem_unanswered`, and `license_signature_invalid` there is
+  `coupon_answer_refused`: the coupon may
+  be spent) and `Site\SiteAddons` (`GET <source>/addons`, `larena.addon-list`,
   kept in a file; each addon's state decided again from the signed snapshot). Words: `larena-licensing::licensing.licence.*`.
 
 ## Shared rules

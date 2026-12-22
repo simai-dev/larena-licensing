@@ -77,7 +77,8 @@ site's own.
   section «Лицензия и обновления» reads `Site\SiteLicence` (the state and dates, «Обновить сейчас», a snapshot file,
   the site key, never shown back), `Site\SiteCoupon` (`POST <source>/coupon` with `{"code"}`, Larena Server's shape of
   2026-11-26; the answer verified like a refresh; a refusal it does not know is `coupon_refused_code` with the server's
-  code in `detail`, never a lost connection; no answer to the redemption is `coupon_redeem_unanswered`: the coupon may
+  code in `detail`, never a lost connection; no answer to the redemption, or
+  `registration_unavailable` there, is `coupon_redeem_unanswered`: the coupon may
   be spent) and `Site\SiteAddons` (`GET <source>/addons`, `larena.addon-list`,
   kept in a file; each addon's state decided again from the signed snapshot). Words: `larena-licensing::licensing.licence.*`.
 

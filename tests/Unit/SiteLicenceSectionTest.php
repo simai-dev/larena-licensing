@@ -164,7 +164,9 @@ foreach (SiteCoupon::SERVER_REFUSALS as $refusal) {
     $server->reset();
     $server->answers = ['/coupon' => [409, json_encode(['error' => $refusal], JSON_THROW_ON_ERROR)]];
     $result = $coupon->redeem('larena 2026 abcd');
-    check(!$result->done && $result->reasonCode === $refusal && $result->requested, 'the server refusal comes back: ' . $refusal);
+    // The registration server's answer lost behind the update server: the coupon may be spent, as with no answer at all.
+    $expected = $refusal === 'registration_unavailable' ? 'coupon_redeem_unanswered' : $refusal;
+    check(!$result->done && $result->reasonCode === $expected && $result->detail === '' && $result->requested, 'the server refusal comes back: ' . $refusal);
     check(count($server->log()) === 1, 'a named refusal asks no other source: ' . $refusal);
 }
 $server->reset();
@@ -258,8 +260,17 @@ foreach (['lost' => null, '500' => [500, 'oops'], '503' => [503, '']] as $how =>
 check($pair($absent, $refusedBy('coupon_region_closed'))->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_refused_code', 'the first lacks the address: the second refusal counts');
 check($pair($absent, $absent)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_request_failed', 'both lack the address: nothing spent');
 check($pair($absent, null)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_redeem_unanswered', 'lost at the second: maybe spent');
-// The registration server behind the update server: its own reason, asked once.
-check($pair([503, '{"error":"registration_unavailable"}'], null)->redeem('LARENA-2026-ABCD')->reasonCode === 'registration_unavailable', 'the registration server is away');
+// The registration server away behind the update server: redeemed, the coupon may be spent, whichever server says it; the
+// check spends nothing and says «try again later».
+$away = [503, '{"error":"registration_unavailable"}'];
+foreach (['nothing' => null, '500' => [500, 'oops'], '404' => $absent, 'a refusal' => $refusedBy('coupon_unknown'), 'the same' => $away] as $how => $other) {
+    check($pair($away, $other)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_redeem_unanswered', "the registration server is away, the other server says {$how}: maybe spent");
+    check($pair($away, $other)->check('LARENA-2026-ABCD')->reasonCode === 'registration_unavailable', "the check, the other server says {$how}: the registration server is away");
+}
+foreach (['lost' => null, '500' => [500, 'oops'], '404' => $absent] as $how => $first) {
+    check($pair($first, $away)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_redeem_unanswered', "{$how}, then the registration server is away: maybe spent");
+    check($pair($first, $away)->check('LARENA-2026-ABCD')->reasonCode === 'registration_unavailable', "{$how}, then the registration server is away: said by the check");
+}
 
 // --- A coupon in two steps (owner 2026-11-30, N2): the check spends nothing and hands a confirmation for 10 minutes.
 $now = new DateTimeImmutable('2026-11-30T12:00:00+00:00');
@@ -418,7 +429,7 @@ foreach (['ru', 'en'] as $locale) {
     foreach (['coupon_redeem_unanswered', 'registration_unavailable', 'coupon_answer_refused'] as $reason) {
         check(!str_contains($words['licence']['reasons'][$reason], $locale === 'ru' ? 'не потрачен' : 'not spent'), $locale . ': no promise in ' . $reason);
     }
-    check(str_contains($words['licence']['reasons']['coupon_redeem_unanswered'], $locale === 'ru' ? 'мог быть потрачен: нажмите «Обновить сейчас»' : 'may have been spent: press “Refresh now”'), $locale . ': what to do about it');
+    check(str_contains($words['licence']['reasons']['coupon_redeem_unanswered'], $locale === 'ru' ? 'мог быть потрачен: откройте «Лицензию» и нажмите «Обновить сейчас»' : 'may have been spent: open “Licence” and press “Refresh now”'), $locale . ': what to do about it');
     check(str_contains($words['licence']['reasons']['coupon_refused_code'], ':detail') && !str_contains($words['licence']['reasons']['coupon_refused'], ':'), $locale . ': the code only where there is one');
     foreach (['active', 'trial', 'grace', 'stale', 'expired', 'suspended', 'revoked', 'missing', 'invalid', 'development'] as $state) {
         check(is_string($words['licence']['states'][$state] ?? null) && $words['licence']['states'][$state] !== '', $locale . ' words for state ' . $state);

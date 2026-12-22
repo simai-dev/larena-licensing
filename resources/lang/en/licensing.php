@@ -143,7 +143,7 @@ return [
             'coupon_changed' => 'The coupon terms changed after the check. The coupon is not spent: enter it again to see the new ones.',
             'coupon_malformed' => 'This does not look like a coupon: check the code.',
             'coupon_request_failed' => 'The update server could not be reached. The coupon is not spent; try again later.',
-            'coupon_redeem_unanswered' => 'No answer from the update server. The coupon may have been spent: press “Refresh now” and check the licence, then try again.',
+            'coupon_redeem_unanswered' => 'No answer from the update server. The coupon may have been spent: open “Licence” and press “Refresh now”, then try again.',
             'coupon_answer_refused' => 'The server answer failed the signature check and was not kept. Contact support: the coupon may have been spent.',
             'coupon_refused' => 'The server did not accept the coupon; it is not spent.',
             'coupon_refused_code' => 'The server did not accept the coupon; it is not spent. Refusal code: :detail.',

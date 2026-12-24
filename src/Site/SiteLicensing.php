@@ -7,6 +7,7 @@ namespace Larena\Licensing\Site;
 use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use RuntimeException;
 
 /**
  * The site's one answer to «may this run?» (owner decisions 2026-11-25): code asks for a right to a function,
@@ -44,6 +45,7 @@ final class SiteLicensing
         private readonly string $siteHost,
         private readonly array $freeCapabilities = [],
         private readonly ?Closure $clock = null,
+        private readonly ?LicenceRefusals $refusals = null,
     ) {
     }
 
@@ -220,6 +222,69 @@ final class SiteLicensing
         }
         $this->store->keep($envelope, $origin, $now);
         $this->status = null;
+        $this->refusals?->forget();
+
+        return $snapshot;
+    }
+
+    /**
+     * The ordinary refresh, one for the admin, the daily command and the check before a coupon is spent: the source's
+     * answer accepted and kept, else a {@see SnapshotRefused} (this site refused it) or the source's own failure. A
+     * failure is kept for «Лицензия» and logged under `$operation`; the last good snapshot stays.
+     */
+    public function refresh(SnapshotSource $source, string $operation = 'licence_refresh'): VerifiedSnapshot
+    {
+        try {
+            $answer = $source->fetch();
+        } catch (RuntimeException $failure) {
+            try {
+                $this->markSeen();
+            } catch (RuntimeException) {
+                // The kept snapshot stays as it is; the failure of the request is what matters here.
+            }
+            $code = LicenceRefusals::code($failure);
+            // Without a site key nothing was asked: the page already says that there is no key.
+            $this->refused($operation, $code, $code !== 'licensing_site_key_missing');
+            throw $failure;
+        }
+        try {
+            return $this->accept($answer, SnapshotStore::REFRESH);
+        } catch (RuntimeException $failure) {
+            $refused = $failure instanceof SnapshotRefused ? $failure : new SnapshotRefused('licensing_store_unwritable');
+            $this->refused($operation, $refused->reason());
+            throw $refused;
+        }
+    }
+
+    /** Notes why an answer was not taken: a line in the application's log and, with `$keep`, the reason «Лицензия» shows. */
+    public function refused(string $operation, string $code, bool $keep = true): void
+    {
+        if ($keep) {
+            $this->refusals?->keep($code, $this->clock());
+        }
+        $this->refusals?->log($operation, $code);
+    }
+
+    /** @return array{code: string, by: string, at: string}|null why the site last did not get its licence; null once it did */
+    public function lastRefusal(): ?array
+    {
+        return $this->refusals?->last();
+    }
+
+    /**
+     * The kept snapshot for showing only, checked as {@see status()} checks it, on a test address too; null when there
+     * is none. No decision reads it: a development copy stays open whatever its licence says.
+     *
+     * @throws SnapshotRefused when it cannot be read or does not verify
+     */
+    public function shownSnapshot(): ?VerifiedSnapshot
+    {
+        $kept = $this->store->load();
+        if ($kept === null) {
+            return null;
+        }
+        $snapshot = $this->verifier->verify($kept->envelope);
+        $this->checkSite($snapshot, $kept->origin);
 
         return $snapshot;
     }

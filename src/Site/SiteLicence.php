@@ -28,7 +28,7 @@ final readonly class SiteLicence
         'licence_refreshed', 'licence_loaded', 'site_key_saved', 'site_key_saved_not_checked',
         'licensing_site_key_missing', 'licensing_site_key_invalid', 'licensing_site_key_unwritable', 'licensing_site_key_from_config',
         'licensing_source_missing', 'licensing_refresh_refused', 'licensing_refresh_not_found', 'licensing_refresh_failed',
-        'licensing_file_unreadable', 'licensing_snapshot_refused',
+        'licensing_file_unreadable', 'licensing_snapshot_refused', 'license_signature_invalid',
     ];
 
     /**
@@ -53,11 +53,15 @@ final readonly class SiteLicence
     }
 
     /**
-     * What the page shows. Dates are ATOM; `updates_until` is package (or `*`) => date. Never the key.
+     * What the page shows. Dates are ATOM; `updates_until` is package (or `*`) => date. Never the key. `refusal`: why the
+     * last refresh or coupon brought no licence, null once an answer was accepted. `kept`: on a development copy, whose
+     * `state` reads no snapshot, the kept licence for showing only, or why there is none to show (`reason_code`).
      *
      * @return array{state:string, reason_code:string, licence_status:?string, licence_until:?string, issued_at:?string,
      *     fresh_until:?string, updates_until:array<string,string>, updates_ended:list<string>, trials:array<string,string>, capabilities:int,
-     *     development:bool, clock_set_back:bool, key_set:bool, key_source:?string}
+     *     development:bool, clock_set_back:bool, key_set:bool, key_source:?string, refusal:array{code:string, by:string, at:string}|null,
+     *     kept:array{reason_code:?string, licence_status:?string, licence_until:?string, issued_at:?string, fresh_until:?string,
+     *     updates_until:array<string,string>, capabilities:int}|null}
      */
     public function overview(): array
     {
@@ -72,7 +76,7 @@ final readonly class SiteLicence
             'licence_until' => $atom($snapshot?->licenceUntil),
             'issued_at' => $atom($snapshot?->issuedAt),
             'fresh_until' => $atom($snapshot?->freshUntil()),
-            'updates_until' => $snapshot === null ? [] : array_map(static fn (\DateTimeImmutable $date): string => $date->format(DateTimeInterface::ATOM), $snapshot->updatesUntil),
+            'updates_until' => self::updates($snapshot),
             // Matrix 10b: the packages (or `*`) whose updates have ended; on a test address nothing ends.
             'updates_ended' => $snapshot === null || $status->state === LicensingState::Development ? [] : array_map('strval', array_keys(array_filter(
                 $snapshot->updatesUntil, fn (\DateTimeImmutable $date): bool => $this->licensing->updatesEnded($date)))),
@@ -82,7 +86,41 @@ final readonly class SiteLicence
             'clock_set_back' => $status->clockSetBack,
             'key_set' => $this->keySource() !== null,
             'key_source' => $this->keySource(),
+            'refusal' => $this->licensing->lastRefusal(),
+            'kept' => $status->state === LicensingState::Development ? $this->kept() : null,
         ];
+    }
+
+    /**
+     * @return array{reason_code:?string, licence_status:?string, licence_until:?string, issued_at:?string, fresh_until:?string,
+     *     updates_until:array<string,string>, capabilities:int}
+     */
+    private function kept(): array
+    {
+        $snapshot = null;
+        $reason = null;
+        try {
+            $snapshot = $this->licensing->shownSnapshot();
+            $reason = $snapshot === null ? 'snapshot_missing' : null;
+        } catch (SnapshotRefused $refused) {
+            $reason = $refused->reason();
+        }
+
+        return [
+            'reason_code' => $reason,
+            'licence_status' => $snapshot?->licenceStatus,
+            'licence_until' => $snapshot?->licenceUntil?->format(DateTimeInterface::ATOM),
+            'issued_at' => $snapshot?->issuedAt->format(DateTimeInterface::ATOM),
+            'fresh_until' => $snapshot?->freshUntil()->format(DateTimeInterface::ATOM),
+            'updates_until' => self::updates($snapshot),
+            'capabilities' => $snapshot === null ? 0 : count($snapshot->capabilities),
+        ];
+    }
+
+    /** @return array<string,string> */
+    private static function updates(?VerifiedSnapshot $snapshot): array
+    {
+        return $snapshot === null ? [] : array_map(static fn (\DateTimeImmutable $date): string => $date->format(DateTimeInterface::ATOM), $snapshot->updatesUntil);
     }
 
     /** «Обновить сейчас»: the site's signed snapshot from the update server, kept when it verifies. */
@@ -133,21 +171,13 @@ final readonly class SiteLicence
     private function fetch(SnapshotSource $source, string $done): LicenceActionResult
     {
         try {
-            $envelope = $source->fetch();
-        } catch (RuntimeException $failure) {
-            try {
-                $this->licensing->markSeen();
-            } catch (RuntimeException) {
-                // The kept snapshot stays as it is; the failure of the request is what the person sees.
-            }
-            $code = $failure->getMessage();
-
-            return new LicenceActionResult(false, in_array($code, self::REASONS, true) ? $code : 'licensing_refresh_failed', $code !== 'licensing_site_key_missing');
-        }
-        try {
-            $this->licensing->accept($envelope, SnapshotStore::REFRESH);
+            $this->licensing->refresh($source);
         } catch (SnapshotRefused $refused) {
             return new LicenceActionResult(false, 'licensing_snapshot_refused', true, $refused->reason());
+        } catch (RuntimeException $failure) {
+            $code = LicenceRefusals::code($failure);
+
+            return new LicenceActionResult(false, $code, $code !== 'licensing_site_key_missing');
         }
 
         return new LicenceActionResult(true, $done, true);

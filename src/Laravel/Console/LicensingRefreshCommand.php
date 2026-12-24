@@ -10,12 +10,12 @@ use Larena\Licensing\Site\SiteDeveloperKey;
 use Larena\Licensing\Site\SiteLicensing;
 use Larena\Licensing\Site\SnapshotRefused;
 use Larena\Licensing\Site\SnapshotSource;
-use Larena\Licensing\Site\SnapshotStore;
 
 /**
  * `larena:licensing:refresh`: asks the update source for this site's signed snapshot with the site key and keeps it
  * when it verifies. Prints the state and reason codes only — never the key, the snapshot or the signature. A failure
- * keeps the last good snapshot. After a refresh it looks at the counted plan limits, so a downgrade's grace period
+ * keeps the last good snapshot, goes to the application's log with its code (a scheduled run has no screen) and stays on
+ * «Лицензия» until an answer is accepted. After a refresh it looks at the counted plan limits, so a downgrade's grace period
  * starts even on a site whose admin nobody opens.
  *
  * With a partner developer key kept, it asks for the key's signed access too (`developer_key=…` line, Specs §5.6); a
@@ -38,6 +38,7 @@ final class LicensingRefreshCommand extends Command
                 $this->info($line);
             } else {
                 $this->error($line);
+                $licensing->refused('developer_access_refresh', $result->detail !== '' ? $result->detail : $result->reasonCode, false);
             }
             if (!$source->hasSiteKey()) {
                 return $developerOk ? self::SUCCESS : self::FAILURE;
@@ -50,17 +51,12 @@ final class LicensingRefreshCommand extends Command
     private function snapshot(SiteLicensing $licensing, SnapshotSource $source, SiteDataAccess $data): bool
     {
         try {
-            $snapshot = $licensing->accept($source->fetch(), SnapshotStore::REFRESH);
+            $snapshot = $licensing->refresh($source);
         } catch (SnapshotRefused $refused) {
             $this->error('licensing_refresh_refused_snapshot: ' . $refused->reason());
 
             return false;
         } catch (\RuntimeException $failure) {
-            try {
-                $licensing->markSeen();
-            } catch (\RuntimeException) {
-                // The kept snapshot stays as it is; the refresh failure is what matters here.
-            }
             $this->error($failure->getMessage());
 
             return false;

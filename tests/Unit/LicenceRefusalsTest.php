@@ -136,7 +136,7 @@ foreach ($sent as $what => [$answer, $reason, $detail, $by, $kept]) {
     $licensing = $site($folder);
     [$log, $asked, $answers] = [[], [], array_filter(['/entitlement' => [200, $good], '/coupon' => $answer])];
     $result = $redeem($licensing);
-    check(!$result->done && $result->reasonCode === $reason && $result->detail === $detail && in_array($reason, SiteCoupon::MAYBE_SPENT, true), "{$what}: maybe spent, got {$result->reasonCode} {$result->detail}");
+    check(!$result->done && $result->reasonCode === $reason && $result->detail === $detail && in_array($reason, seen(SiteCoupon::MAYBE_SPENT), true), "{$what}: maybe spent, got {$result->reasonCode} {$result->detail}");
     $code = $detail !== '' ? $detail : $reason;
     check(seen($log) === [['operation' => 'coupon_redeem', 'reason' => $code, 'refused_by' => $by]], "{$what}: one line in the log: " . json_encode($log));
     check(($licensing->lastRefusal()['code'] ?? null) === ($kept ? $code : null), "{$what}: what the licence page shows");

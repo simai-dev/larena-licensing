@@ -456,8 +456,8 @@ foreach (['ru', 'en'] as $locale) {
         check(!str_contains($words['licence']['reasons'][$reason], $locale === 'ru' ? 'не потрачен' : 'not spent'), $locale . ': no promise in ' . $reason);
     }
     foreach (SiteCoupon::MAYBE_SPENT as $reason) {
-        check(str_contains($words['licence']['reasons'][$reason], $locale === 'ru' ? 'Купон мог быть применён, повторно его не вводите. Откройте «Лицензию» и нажмите «Обновить сейчас»'
-            : 'The coupon may have been applied, do not enter it again. Open “Licence” and press “Refresh now”'), $locale . ': what to do about it, said for ' . $reason);
+        check(str_contains($words['licence']['reasons'][$reason], $locale === 'ru' ? 'Купон мог быть применён, повторно его не вводите. На странице «Лицензия» нажмите «Обновить сейчас»'
+            : 'The coupon may have been applied, do not enter it again. On the “Licence” page press “Refresh now”'), $locale . ': what to do about it, said for ' . $reason);
     }
     check(str_contains($words['licence']['reasons']['coupon_refused_code'], ':detail') && !str_contains($words['licence']['reasons']['coupon_refused'], ':'), $locale . ': the code only where there is one');
     foreach (['active', 'trial', 'grace', 'stale', 'expired', 'suspended', 'revoked', 'missing', 'invalid', 'development'] as $state) {

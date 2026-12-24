@@ -126,7 +126,9 @@
     "tests/Unit/DeveloperKeyAccessTest.php",
     "src/Catalog/KnownCapabilities.php",
     "src/Site/CouponPreview.php",
-    ".github/workflows/larena-package-ci.yml"
+    ".github/workflows/larena-package-ci.yml",
+    "src/Site/LicenceRefusals.php",
+    "tests/Unit/LicenceRefusalsTest.php"
   ],
   "forbidden_files": [
     "src/Runtime/SnapshotLicensingRuntime.php",

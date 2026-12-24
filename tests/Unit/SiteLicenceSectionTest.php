@@ -37,6 +37,9 @@ final class FakeLicenceServer
 
     public bool $down = false;
 
+    /** The refresh before a coupon is spent: answered with this, apart from what is under test and out of the log. */
+    public ?string $refreshed = null;
+
     /** @return list<array{url:string, headers:array<string,string>, body:?string}> what was asked since the last reset */
     public function log(): array
     {
@@ -51,6 +54,9 @@ final class FakeLicenceServer
     /** @return array{0:int,1:string} */
     public function take(string $url, array $headers, ?string $body): array
     {
+        if ($this->refreshed !== null && str_ends_with($url, '/entitlement')) {
+            return [200, $this->refreshed];
+        }
         $this->requests[] = ['url' => $url, 'headers' => $headers, 'body' => $body];
         if ($this->down) {
             throw new RuntimeException('connection refused');
@@ -158,6 +164,7 @@ check($fileLicence->load($bound)->reasonCode === 'licence_loaded' && $fileLicenc
 $couponSite = $fx->site($fx->folder() . '/snapshot.json');
 $coupon = new SiteCoupon($couponSite, static fn () => $source($siteKey));
 $server->reset();
+$server->refreshed = $fx->envelope($key, ['issued_at' => '2026-11-25T11:00:00+00:00']);
 check($coupon->redeem('x')->reasonCode === 'coupon_malformed' && $server->log() === [], 'a malformed coupon asks nothing');
 check((new SiteCoupon($couponSite, static fn () => $source(null)))->redeem('LARENA-2026-ABCD')->reasonCode === 'site_key_required', 'no site key: nothing asked');
 foreach (SiteCoupon::SERVER_REFUSALS as $refusal) {
@@ -193,6 +200,7 @@ $renewed = json_decode($fx->envelope($key, ['capabilities' => [$docara], 'issued
 $renewed['coupon'] = ['mode' => 'renewed', 'offer' => 'docara-addon', 'ends_at' => '2028-11-26T00:00:00+00:00'];
 $server->answers = ['/coupon' => [200, json_encode($renewed, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)]];
 check($coupon->redeem('LARENA-2026-EFGH')->reasonCode === 'coupon_renewed', 'a renewal says so');
+$server->refreshed = json_encode($renewed, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
 $server->answers = ['/coupon' => [200, $forger->envelope($key, ['issued_at' => '2026-11-25T11:20:00+00:00'])]];
 $result = $coupon->redeem('LARENA-2026-IJKL');
 check(!$result->done && $result->reasonCode === 'coupon_answer_refused' && $result->detail === 'licensing_signature_invalid', 'a forged coupon answer is refused');
@@ -232,7 +240,8 @@ foreach ($answers as [$status, $body, $reason, $detail]) {
     $server->reset();
     $server->answers = ['/coupon' => [$status, $body]];
     $result = $twoServers->redeem('LARENA-2026-ABCD', 'cc_0123456789abcdef0123');
-    $redeemed = $reason === 'coupon_request_failed' ? 'coupon_redeem_unanswered' : $reason;
+    // Redeemed, a code this site does not know does not say that the coupon is unspent; the check spends nothing.
+    $redeemed = ['coupon_request_failed' => 'coupon_redeem_unanswered', 'coupon_refused' => 'coupon_redeem_refused', 'coupon_refused_code' => 'coupon_redeem_refused_code'][$reason];
     check(!$result->done && $result->requested && $result->reasonCode === $redeemed && $result->detail === $detail, 'redeem: ' . $what . ', got ' . $result->reasonCode . ' ' . $result->detail);
     check(count($server->log()) === ($reason === 'coupon_request_failed' ? 2 : 1), 'a refusal asks no other server, anything else does: ' . $what);
     $server->answers = ['/coupon/check' => [$status, $body]];
@@ -249,7 +258,7 @@ $server->down = false;
 // Two servers: the first may have taken the coupon and did not say, so no refusal of the second (it is «used» by our own
 // first request, too) says the coupon is unspent or by whom it was used; its licence does. A 404 took nothing.
 $pair = static fn (?array $first, ?array $second): SiteCoupon => new SiteCoupon($couponSite, static fn () => new SnapshotSource($sources, $siteKey,
-    static fn (string $url): array => (str_contains($url, 'example.com') ? $first : $second) ?? throw new RuntimeException('lost')));
+    static fn (string $url): array => str_ends_with($url, '/entitlement') ? [200, $server->refreshed] : (str_contains($url, 'example.com') ? $first : $second) ?? throw new RuntimeException('lost')));
 $refusedBy = static fn (string $code): array => [409, json_encode(['error' => $code], JSON_THROW_ON_ERROR)];
 $absent = [404, 'Not found'];
 foreach (['lost' => null, '500' => [500, 'oops'], '503' => [503, '']] as $how => $first) {
@@ -262,7 +271,7 @@ foreach (['lost' => null, '500' => [500, 'oops'], '503' => [503, '']] as $how =>
     check($pair($first, [200, json_encode($renewed, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)])->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_renewed', "{$how}, then the licence: it counts");
     check($pair($first, $refusedBy('coupon_unknown'))->check('LARENA-2026-ABCD')->reasonCode === 'coupon_unknown', "{$how}: a check spends nothing, the second server's refusal counts");
 }
-check($pair($absent, $refusedBy('coupon_region_closed'))->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_refused_code', 'the first lacks the address: the second refusal counts');
+check($pair($absent, $refusedBy('coupon_region_closed'))->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_redeem_refused_code', 'the first lacks the address: the second refusal counts');
 check($pair($absent, $absent)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_request_failed', 'both lack the address: nothing spent');
 check($pair($absent, null)->redeem('LARENA-2026-ABCD')->reasonCode === 'coupon_redeem_unanswered', 'lost at the second: maybe spent');
 // The registration server away behind the update server: redeemed, the coupon may be spent, whichever server says it; the
@@ -437,16 +446,19 @@ foreach (['ru', 'en'] as $locale) {
     foreach ([...SiteLicence::REASONS, ...SiteCoupon::REASONS, 'addons_refreshed', 'addons_request_failed', 'addons_list_invalid'] as $reason) {
         check(is_string($words['licence']['reasons'][$reason] ?? null) && $words['licence']['reasons'][$reason] !== '', $locale . ' words for ' . $reason);
     }
-    foreach (['license_offer_differs', 'license_term_exceeds_offer', 'coupon_offer_retired', 'coupon_refused', 'coupon_refused_code'] as $reason) {
+    foreach (['license_offer_differs', 'license_term_exceeds_offer', 'coupon_offer_retired', 'coupon_refused', 'coupon_refused_code', 'coupon_not_sent'] as $reason) {
         check(str_contains($words['licence']['reasons'][$reason], $locale === 'ru' ? 'не потрачен' : 'not spent'), $locale . ': the coupon is not spent, said for ' . $reason);
     }
     // After a redemption without a clear answer nothing promises that the coupon is unspent.
     // Nor do the refusals the registration server gives before it looks whether the coupon was spent (by an earlier try).
-    foreach (['coupon_redeem_unanswered', 'registration_unavailable', 'coupon_answer_refused', 'coupon_unknown', 'coupon_already_redeemed',
+    foreach ([...SiteCoupon::MAYBE_SPENT, 'registration_unavailable', 'coupon_unknown', 'coupon_already_redeemed',
         'coupon_confirmation_invalid', 'coupon_confirmation_expired', 'coupon_confirmation_required', 'coupon_changed'] as $reason) {
         check(!str_contains($words['licence']['reasons'][$reason], $locale === 'ru' ? 'не потрачен' : 'not spent'), $locale . ': no promise in ' . $reason);
     }
-    check(str_contains($words['licence']['reasons']['coupon_redeem_unanswered'], $locale === 'ru' ? 'мог быть потрачен: откройте «Лицензию» и нажмите «Обновить сейчас»' : 'may have been spent: open “Licence” and press “Refresh now”'), $locale . ': what to do about it');
+    foreach (SiteCoupon::MAYBE_SPENT as $reason) {
+        check(str_contains($words['licence']['reasons'][$reason], $locale === 'ru' ? 'Купон мог быть применён, повторно его не вводите. На странице «Лицензия» нажмите «Обновить сейчас»'
+            : 'The coupon may have been applied, do not enter it again. On the “Licence” page press “Refresh now”'), $locale . ': what to do about it, said for ' . $reason);
+    }
     check(str_contains($words['licence']['reasons']['coupon_refused_code'], ':detail') && !str_contains($words['licence']['reasons']['coupon_refused'], ':'), $locale . ': the code only where there is one');
     foreach (['active', 'trial', 'grace', 'stale', 'expired', 'suspended', 'revoked', 'missing', 'invalid', 'development'] as $state) {
         check(is_string($words['licence']['states'][$state] ?? null) && $words['licence']['states'][$state] !== '', $locale . ' words for state ' . $state);

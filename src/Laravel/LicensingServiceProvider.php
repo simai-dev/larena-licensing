@@ -21,6 +21,7 @@ use Larena\Licensing\Site\DeveloperKeyAccess;
 use Larena\Licensing\Site\DeveloperKeyStore;
 use Larena\Licensing\Site\DevelopmentAccess;
 use Larena\Licensing\Site\FileSnapshotStore;
+use Larena\Licensing\Site\LicenceRefusals;
 use Larena\Licensing\Site\PlanDowngrades;
 use Larena\Licensing\Site\RemovedAddons;
 use Larena\Licensing\Site\SiteAddons;
@@ -38,6 +39,7 @@ use Larena\Licensing\Site\SnapshotStore;
 use Larena\Licensing\Site\SnapshotVerifier;
 use Larena\Licensing\Site\TestAddresses;
 use Larena\Licensing\Site\TrustedKeys;
+use Psr\Log\LoggerInterface;
 
 /**
  * Licensing in a Larena site (owner decisions 2026-11-25): configuration `larena-licensing`, the site's signed
@@ -55,6 +57,9 @@ final class LicensingServiceProvider extends ServiceProvider
 {
     /** The public entitlement keys the distribution ships: the site's `config/larena-entitlement-keys.php`. */
     public const string ENTITLEMENT_KEYS_CONFIG = 'larena-entitlement-keys';
+
+    /** The request's attribute with the id of a refusal's log line, for the admin's journal to name the same one. */
+    public const string REQUEST_ID = 'larena_licensing_request_id';
 
     /** Set when the update client's site key was copied from the key entered in the admin (not from `.env`). */
     private const string KEY_FROM_ADMIN = 'larena-licensing.site_key_from_admin';
@@ -76,10 +81,15 @@ final class LicensingServiceProvider extends ServiceProvider
             self::product($app->make(ConfigRepository::class)),
         ));
         $this->app->singletonIf(SnapshotStore::class, static function (Application $app): SnapshotStore {
-            $path = $app->make(ConfigRepository::class)->get('larena-licensing.snapshot_path');
-
-            return new FileSnapshotStore(is_string($path) && $path !== '' ? $path : $app->storagePath('app/larena/licensing/snapshot.json'));
+            return new FileSnapshotStore(self::path($app, 'snapshot_path', 'snapshot.json'));
         });
+        // Why the site last did not get its licence: next to the kept snapshot, and a line in the application's log.
+        $this->app->singletonIf(LicenceRefusals::class, static fn (Application $app): LicenceRefusals => new LicenceRefusals(
+            dirname(self::path($app, 'snapshot_path', 'snapshot.json')) . '/last-refusal.json',
+            static function (array $line) use ($app): void {
+                $app->make(LoggerInterface::class)->warning('larena.licensing.refused', $line + ['request_id' => self::requestId($app)]);
+            },
+        ));
         // A development copy (§5.5, §5.6): a partner developer key with a verified active access, or a test address.
         $this->app->singletonIf(DeveloperKeyStore::class, static fn (Application $app): DeveloperKeyStore
             => new DeveloperKeyStore(self::path($app, 'developer_key_path', 'developer-key')));
@@ -106,6 +116,7 @@ final class LicensingServiceProvider extends ServiceProvider
                     ...$app->make(CapabilityCatalog::class)->freeIds(),
                     ...array_values(array_filter(is_array($free) ? $free : [], 'is_string')),
                 ])),
+                refusals: $app->make(LicenceRefusals::class),
             );
         });
         // The functions the site knows now: the shipped catalog plus what the server names (an addon newer than the
@@ -252,6 +263,20 @@ final class LicensingServiceProvider extends ServiceProvider
                     ->withoutOverlapping();
             });
         }
+    }
+
+    /** The id of the request: the one it came with, else one made for it; a console run has its own. */
+    private static function requestId(Application $app): string
+    {
+        $request = $app->bound('request') ? $app->make('request') : null;
+        if (!$request instanceof \Illuminate\Http\Request) {
+            return bin2hex(random_bytes(16));
+        }
+        $id = $request->attributes->get(self::REQUEST_ID) ?? $request->headers->get('X-Request-Id');
+        $id = is_string($id) && preg_match('/\A[A-Za-z0-9-]{8,64}\z/D', $id) === 1 ? $id : bin2hex(random_bytes(16));
+        $request->attributes->set(self::REQUEST_ID, $id);
+
+        return $id;
     }
 
     /** Whether a package is installed in the running release (Composer's generated list). */

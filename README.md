@@ -59,7 +59,8 @@ site's own.
   `larena-licensing::licensing.licence.developer.*` and `.reasons.*`.
 - **Store.** Files in `storage/app/larena/licensing/`: `snapshot.json` (the kept snapshot), `site-key` (a key entered in
   the admin, 0600; `LARENA_UPDATE_SITE_KEY` stands over it), `addons.json` (the addon list), `removed-addons.json`
-  (removed addons, data kept), `downgrades.json` (since when the site is above each limit), `developer-key` (the
+  (removed addons, data kept), `last-refusal.json` (why the site last did not get its licence: code and time, until an
+  answer is accepted), `downgrades.json` (since when the site is above each limit), `developer-key` (the
   developer key, 0600, never in `.env` or a config cache) and `developer-access.json` (its signed access); no table, no
   migration.
 - **Commands.** `larena:licensing:refresh` (daily through the scheduler while the site has a site key or a developer
@@ -74,10 +75,12 @@ site's own.
   needed) and a site without a key are answered without a request. Every reason has words in ru and en
   (`larena-licensing::licensing.trial.reasons.*`). The admin's «Возможности сайта» and the installer call it.
 - **Admin.** The state goes to the admin's alert bar (`larena/licensing`); the public site never changes. The admin's
-  section «Лицензия и обновления» reads `Site\SiteLicence` (the state and dates, «Обновить сейчас», a snapshot file,
+  section «Лицензия и обновления» reads `Site\SiteLicence` (the state and dates, the last refusal, on a
+  development copy the kept licence for showing only, «Обновить сейчас», a snapshot file,
   the site key, never shown back), `Site\SiteCoupon` (`POST <source>/coupon` with `{"code"}`, Larena Server's shape of
-  2026-11-26; the answer verified like a refresh; a refusal it does not know is `coupon_refused_code` with the server's
-  code in `detail`, never a lost connection; no answer to the redemption, or
+  2026-11-26; sent only after an ordinary refresh was accepted and kept, else `coupon_not_sent` and the coupon is
+  unspent; the answer verified like a refresh; a refusal it does not know is `coupon_refused_code` with the server's
+  code in `detail` (`coupon_redeem_refused_code` at the redemption), never a lost connection; no answer to the redemption, or
   `registration_unavailable` there, is `coupon_redeem_unanswered`, and `license_signature_invalid` there is
   `coupon_answer_refused`: the coupon may
   be spent) and `Site\SiteAddons` (`GET <source>/addons`, `larena.addon-list`,

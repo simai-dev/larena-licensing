@@ -19,7 +19,8 @@ use RuntimeException;
  *
  * The site key never goes into an address, a reason or an error. Failures are a RuntimeException with a stable code:
  * `licensing_site_key_missing`, `licensing_source_missing`, `licensing_refresh_refused` (401/403),
- * `licensing_refresh_not_found` (404), `licensing_refresh_failed`.
+ * `licensing_refresh_not_found` (404), `license_signature_invalid` (the update server's own refusal of a licence it could
+ * not verify), `licensing_refresh_failed`.
  */
 final readonly class SnapshotSource
 {
@@ -67,6 +68,7 @@ final readonly class SnapshotSource
             $failure = match ($status) {
                 401, 403 => 'licensing_refresh_refused',
                 404 => $failure ?? 'licensing_refresh_not_found',
+                500, 502, 503 => $failure ?? (self::errorCode($body) === 'license_signature_invalid' ? 'license_signature_invalid' : 'licensing_refresh_failed'),
                 default => $failure ?? 'licensing_refresh_failed',
             };
         }
@@ -259,7 +261,7 @@ final readonly class SnapshotSource
 
     /**
      * A coupon refusal this site has no words for yet, or null when the answer is not surely the server's refusal. Only then
-     * may the site say the coupon is not spent, so it is read narrowly: a status the update server refuses with (its
+     * may the check say the coupon is not spent (a redemption never says it of a code it does not know), so it is read narrowly: a status the update server refuses with (its
      * failures after a coupon is spent are 5xx; 404 is an address it lacks) and a body of `{"error": "<text>"}` alone, the
      * shape of its refusals — not a page, nor a framework's or a proxy's error with more in it. 400 is also what it
      * answers when something unexpected broke, with that error's text: there only a real code is a refusal.

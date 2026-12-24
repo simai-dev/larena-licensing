@@ -20,10 +20,14 @@ use RuntimeException;
  * - 200: the same signed envelope as `/entitlement`, already with what the coupon gave (an addon's capabilities and
  *   `updates_until[<package>]`, or the main licence), plus an unsigned note `coupon: {mode: granted|renewed, offer, ends_at}`;
  * - otherwise `{"error": code}`, one of {@see SERVER_REFUSALS}; a refusal not on that list is said to be one, with its code
- *   (`coupon_refused_code`, `coupon_refused`), and is never taken for a lost connection ({@see SnapshotSource::redeem()});
+ *   (`coupon_refused_code`, `coupon_refused`; at step 2 `coupon_redeem_refused_code`, `coupon_redeem_refused`: what a code
+ *   the site does not know did to the coupon is not known either), and is never taken for a lost connection;
  * - no answer to step 2 (a lost connection, a 5xx): the coupon may be spent, said so (`coupon_redeem_unanswered`); so is
  *   `registration_unavailable` there: the update server says it too when it lost the registration server's answer. Its
- *   `license_signature_invalid` there comes after the coupon is spent: `coupon_answer_refused`, as a forged answer.
+ *   `license_signature_invalid` there comes after the coupon is spent: `coupon_answer_refused`, as a forged answer;
+ * - before step 2 the site refreshes its licence as usual ({@see SiteLicensing::refresh()}) and sends the coupon only when
+ *   that answer was accepted and kept: a site that cannot take the server's answer would lose what the coupon gave.
+ *   Otherwise `coupon_not_sent`, the reason in `detail`: the coupon is surely unspent.
  *
  * The envelope is verified exactly like a refresh and kept only when it verifies; the unsigned note only feeds the words.
  * Answered here without a request: a coupon that cannot be one (`coupon_malformed`), no site key (`site_key_required`).
@@ -64,8 +68,11 @@ final readonly class SiteCoupon
     /** Every reason a coupon can end with, each with words in ru and en. */
     public const array REASONS = [
         'coupon_granted', 'coupon_renewed', 'coupon_changed_offer', 'coupon_checked', 'coupon_check_unsupported', 'coupon_check_invalid',
-        'coupon_malformed', 'licensing_source_missing', 'coupon_request_failed', 'coupon_redeem_unanswered', 'coupon_answer_refused', 'coupon_refused', 'coupon_refused_code', ...self::SERVER_REFUSALS,
+        'coupon_malformed', 'licensing_source_missing', 'coupon_request_failed', 'coupon_not_sent', ...self::MAYBE_SPENT, 'coupon_refused', 'coupon_refused_code', ...self::SERVER_REFUSALS,
     ];
+
+    /** The coupon was sent and may be spent: never entered again, the ordinary refresh brings what it gave. */
+    public const array MAYBE_SPENT = ['coupon_redeem_unanswered', 'coupon_answer_refused', 'coupon_redeem_refused', 'coupon_redeem_refused_code'];
 
     /** @param Closure(): SnapshotSource $source */
     public function __construct(private SiteLicensing $licensing, private Closure $source)
@@ -118,25 +125,32 @@ final readonly class SiteCoupon
             return new LicenceActionResult(false, 'site_key_required');
         }
         try {
+            $this->licensing->refresh($source, 'coupon_check_before_redeem');
+        } catch (RuntimeException $failure) {
+            return new LicenceActionResult(false, 'coupon_not_sent', true, LicenceRefusals::code($failure));
+        }
+        try {
             $answer = $source->redeem($coupon, $confirmation);
         } catch (CouponRefused $refused) {
             return match ($refused->reason()) {
-                'registration_unavailable' => new LicenceActionResult(false, 'coupon_redeem_unanswered', true),
-                'license_signature_invalid' => new LicenceActionResult(false, 'coupon_answer_refused', true, $refused->reason()),
+                'registration_unavailable' => $this->maybeSpent('coupon_redeem_unanswered'),
+                'license_signature_invalid' => $this->maybeSpent('coupon_answer_refused', $refused->reason()),
+                'coupon_refused' => $this->maybeSpent('coupon_redeem_refused'),
+                'coupon_refused_code' => $this->maybeSpent('coupon_redeem_refused_code', $refused->detail),
                 default => new LicenceActionResult(false, $refused->reason(), true, $refused->detail),
             };
         } catch (RuntimeException $failure) {
             // Unlike the check, a server that did not answer here may have spent the coupon (`coupon_redeem_unanswered`).
             $reason = in_array($failure->getMessage(), ['licensing_source_missing', 'coupon_redeem_unanswered'], true) ? $failure->getMessage() : 'coupon_request_failed';
 
-            return new LicenceActionResult(false, $reason, true);
+            return $reason === 'coupon_redeem_unanswered' ? $this->maybeSpent($reason) : new LicenceActionResult(false, $reason, true);
         }
         try {
             $this->licensing->accept($answer, SnapshotStore::REFRESH);
         } catch (SnapshotRefused $refused) {
-            return new LicenceActionResult(false, 'coupon_answer_refused', true, $refused->reason());
+            return $this->maybeSpent('coupon_answer_refused', $refused->reason());
         } catch (RuntimeException) {
-            return new LicenceActionResult(false, 'coupon_answer_refused', true, 'licensing_store_unwritable');
+            return $this->maybeSpent('coupon_answer_refused', 'licensing_store_unwritable');
         }
         $note = self::note($answer);
 
@@ -147,6 +161,14 @@ final readonly class SiteCoupon
         };
 
         return new LicenceActionResult(true, $reason, true, '', $note['offer'], $note['ends_at']);
+    }
+
+    /** The coupon left the site and its licence did not arrive: logged; a refused answer is also what «Лицензия» shows. */
+    private function maybeSpent(string $reason, string $detail = ''): LicenceActionResult
+    {
+        $this->licensing->refused('coupon_redeem', $detail !== '' ? $detail : $reason, $reason === 'coupon_answer_refused');
+
+        return new LicenceActionResult(false, $reason, true, $detail);
     }
 
     /** A `larena.coupon-check` answer read strictly: any part out of shape makes the whole answer `coupon_check_invalid`. */
